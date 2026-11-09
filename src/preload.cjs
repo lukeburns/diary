@@ -1,0 +1,15 @@
+// The only bridge between the page and the machine. Sandboxed, so CommonJS.
+const { contextBridge, ipcRenderer } = require('electron')
+
+contextBridge.exposeInMainWorld('diary', {
+  listEntries: () => ipcRenderer.invoke('diary:list'),
+  readEntry: (id) => ipcRenderer.invoke('diary:read', id),
+  createEntry: () => ipcRenderer.invoke('diary:create'),
+  appendEvents: (id, events) => ipcRenderer.invoke('diary:append', id, events),
+  finishEntry: (id, t) => ipcRenderer.invoke('diary:finish', id, t),
+  device: () => ipcRenderer.invoke('diary:device'),
+  devFlags: () => ipcRenderer.invoke('diary:dev'),
+  onFlushRequest: (cb) => { ipcRenderer.on('diary:flush', () => cb()) },
+  flushed: () => ipcRenderer.send('diary:flushed'),
+  onFinished: (cb) => { ipcRenderer.on('diary:finished', (_e, id) => cb(id)) }
+})
