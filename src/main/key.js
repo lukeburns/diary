@@ -7,6 +7,13 @@ import { join } from 'node:path'
  * disk only wrapped by the OS keychain (Electron's safeStorage). No passphrase.
  * Prefers the async safeStorage calls where the runtime offers them.
  */
+/** Replace the stored key (after pairing adopts another device's diary key). */
+export async function saveKey (dir, safeStorage, key) {
+  if (!Buffer.isBuffer(key) || key.length !== 32) throw new Error('saveKey: key must be 32 bytes')
+  const encrypt = (s) => (safeStorage.encryptStringAsync ? safeStorage.encryptStringAsync(s) : safeStorage.encryptString(s))
+  await writeFile(join(dir, 'store.key'), await encrypt(key.toString('hex')))
+}
+
 export async function loadOrCreateKey (dir, safeStorage) {
   const available = safeStorage && (safeStorage.isAsyncEncryptionAvailable
     ? await safeStorage.isAsyncEncryptionAvailable()

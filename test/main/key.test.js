@@ -3,7 +3,19 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { loadOrCreateKey } from '../../src/main/key.js'
+import { loadOrCreateKey, saveKey } from '../../src/main/key.js'
+import { randomBytes } from 'node:crypto'
+
+test('saveKey replaces the stored key and loadOrCreateKey returns the new one', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'diary-key-'))
+  const ss = fakeSafeStorage()
+  const original = await loadOrCreateKey(dir, ss)
+  const adopted = randomBytes(32)
+  await saveKey(dir, ss, adopted)
+  const loaded = await loadOrCreateKey(dir, ss)
+  assert.ok(loaded.equals(adopted))
+  assert.ok(!loaded.equals(original))
+})
 
 // A stand-in for Electron's safeStorage: reversible, obviously not secret.
 function fakeSafeStorage (available = true) {

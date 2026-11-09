@@ -77,6 +77,19 @@ body {
   text-overflow: ellipsis;
 }
 #drawer .row.current .w { color: var(--ink); }
+#drawer .row.remote { grid-template-columns: 70px 1fr auto; }
+#drawer .row .who { color: var(--quiet); font-size: 11px; padding-left: 8px; }
+#drawer .row.remote .w { color: #6b6b68; }
+#drawer { display: flex; flex-direction: column; }
+#drawer .drawer-list { flex: 1; }
+.drawer-foot { padding: 14px 18px 4px; border-top: 1px solid var(--line); font: 12px/1.6 var(--sans); color: var(--quiet); }
+.drawer-foot .pair-acts { display: flex; gap: 14px; }
+.drawer-foot button.quiet { background: none; border: 0; padding: 0; font: inherit; color: var(--date); cursor: pointer; }
+.drawer-foot button.quiet:hover { color: var(--ink); }
+.drawer-foot .pair-status { margin-bottom: 6px; word-break: break-all; }
+.drawer-foot code.invite { display: block; font: 11px/1.5 ui-monospace, Menlo, monospace; color: var(--ink); user-select: all; margin-top: 2px; }
+.drawer-foot .pair-form { display: flex; gap: 8px; margin-top: 8px; }
+.drawer-foot .pair-form input { flex: 1; min-width: 0; font: 12px var(--sans); padding: 4px 6px; border: 1px solid var(--line); border-radius: 3px; background: #fff; }
 
 #main { flex: 1; min-width: 0; overflow-y: auto; display: flex; flex-direction: column; }
 

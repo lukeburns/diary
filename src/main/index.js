@@ -1,12 +1,15 @@
 import { app, BrowserWindow, ipcMain, Menu, safeStorage } from 'electron'
-import { writeFile } from 'node:fs/promises'
+import { writeFile, readFile, rm } from 'node:fs/promises'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import Hyperswarm from 'hyperswarm'
 import { createStore } from './files.js'
 import { getDeviceId } from './device.js'
-import { createHyper } from '../core/hyper.js'
-import { loadOrCreateKey } from './key.js'
-import { encodeHeader, encodeEvent, encodeEnd } from '../trace/record.js'
+import { createHyper, peekKeys } from '../core/hyper.js'
+import { createSync } from '../core/sync.js'
+import { createInviter, acceptInvite } from '../core/pairing.js'
+import { loadOrCreateKey, saveKey } from './key.js'
+import { encodeHeader, encodeEvent, encodeEnd, parseEntry } from '../trace/record.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 
@@ -14,36 +17,17 @@ if (process.env.DIARY_USER_DATA) app.setPath('userData', process.env.DIARY_USER_
 
 const IDLE_BEFORE_ROLLOVER_FINISH_MS = 60 * 60 * 1000
 const RENDERER_FINISH_WAIT_MS = 1500
+// A local test network for two instances on one machine: JSON [{host, port}].
+const BOOTSTRAP = process.env.DIARY_BOOTSTRAP ? JSON.parse(process.env.DIARY_BOOTSTRAP) : undefined
 
 let store
 let device
 let win
+let key = null                // the diary key
 let hyper = null              // the Holepunch layer, or null if it failed to open
+let sync = null               // swarm replication, or null
+let inviter = null
 let settling = Promise.resolve() // the reconcile a list must wait for
-
-/** Open the encrypted store; if anything fails, the diary runs from files alone. */
-async function openHyper (userData) {
-  try {
-    const key = await loadOrCreateKey(userData, safeStorage)
-    const h = createHyper(join(userData, 'store'), { key, device })
-    await h.ready()
-    hyper = h
-  } catch (err) {
-    console.error('store unavailable, listing from files:', err)
-    hyper = null
-  }
-}
-
-function reconcile () {
-  if (!hyper) return Promise.resolve()
-  settling = hyper.reconcile(store).catch((err) => console.error('reconcile failed:', err))
-  return settling
-}
-
-async function listEntries () {
-  await settling
-  return hyper ? hyper.list() : store.listEntries()
-}
 let open = null // { id, startedMs } while an entry is being written
 let lastEventAt = 0
 let closing = false
@@ -59,6 +43,94 @@ function todayTitle (date = new Date()) {
 
 function localDateKey (ms) {
   return new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms))
+}
+
+/** Open the encrypted store and start syncing; if anything fails, the diary runs from files alone. */
+async function openHyper (userData, swarm) {
+  try {
+    key = await loadOrCreateKey(userData, safeStorage)
+    const h = createHyper(join(userData, 'store'), { key, device })
+    await h.ready()
+    hyper = h
+    sync = createSync({ hyper, key, bootstrap: BOOTSTRAP, swarm })
+    await sync.start()
+    inviter = createInviter({ swarm: sync.swarm, hyper, key })
+  } catch (err) {
+    console.error('store unavailable, listing from files:', err)
+    hyper = null
+    sync = null
+    inviter = null
+  }
+}
+
+async function closeHyper () {
+  if (inviter) await inviter.close().catch(() => {})
+  if (sync) await sync.stop().catch((err) => console.error('sync stop failed:', err))
+  if (hyper) await hyper.close().catch((err) => console.error('store close failed:', err))
+  inviter = null
+  sync = null
+  hyper = null
+}
+
+function reconcile () {
+  if (!hyper) return Promise.resolve()
+  settling = hyper.reconcile(store).catch((err) => console.error('reconcile failed:', err))
+  return settling
+}
+
+/** Every device's entries, each row carrying its device's label. */
+async function listEntries () {
+  await settling
+  if (!hyper) return store.listEntries()
+  const labels = new Map([[device.id, device.label]])
+  for (const p of await hyper.peers()) if (p.id) labels.set(p.id, p.label || 'another device')
+  const rows = await hyper.listAll()
+  return rows.map((r) => ({ ...r, label: labels.get(r.device) || 'another device' }))
+}
+
+/** An entry's parsed record: from its file here, or from a journal if it lives on another device. */
+async function readEntry (id) {
+  try {
+    return await store.readEntry(id)
+  } catch (err) {
+    if (!hyper) throw err
+    const text = await hyper.readText(id)
+    if (text === null) throw err
+    return parseEntry(text)
+  }
+}
+
+/**
+ * Join another device's diary with its invite. This device's store is recreated
+ * under the shared key; its entry files stay and are re-indexed.
+ */
+function pairWith (text) {
+  const run = pairNow(text)
+  settling = run.catch(() => {})
+  return run
+}
+
+async function pairNow (text) {
+  const userData = app.getPath('userData')
+  await closeHyper()
+  await rm(join(userData, 'store'), { recursive: true, force: true })
+  const keys = await peekKeys(join(userData, 'store'), device)
+  const swarm = new Hyperswarm(BOOTSTRAP ? { bootstrap: BOOTSTRAP } : {})
+  try {
+    const result = await acceptInvite({ swarm, text: text.trim(), device, indexKey: keys.indexKey, journalKey: keys.journalKey })
+    await saveKey(userData, safeStorage, result.diaryKey)
+    await openHyper(userData, swarm)
+    if (!hyper) throw new Error('store failed to open after pairing')
+    await hyper.addPeer({ indexKey: result.inviterIndexKey })
+    await reconcile()
+    return { ok: true }
+  } catch (err) {
+    await swarm.destroy().catch(() => {})
+    // Fall back to a diary of our own again.
+    if (!hyper) await openHyper(userData)
+    await reconcile()
+    throw err
+  }
 }
 
 /**
@@ -87,7 +159,7 @@ function finishOpen () {
 
 function registerIpc () {
   ipcMain.handle('diary:list', () => listEntries())
-  ipcMain.handle('diary:read', (_e, id) => store.readEntry(id))
+  ipcMain.handle('diary:read', (_e, id) => readEntry(id))
   ipcMain.handle('diary:create', async (_e, opts = {}) => {
     const started = Number.isFinite(opts.startedMs) ? new Date(opts.startedMs) : new Date()
     const entry = await store.createEntry({ device: device.id, started })
@@ -109,11 +181,21 @@ function registerIpc () {
     await reconcile()
   })
   ipcMain.handle('diary:device', () => device)
+  ipcMain.handle('diary:peers', async () => (hyper ? hyper.peers() : []))
+  ipcMain.handle('diary:invite', async () => {
+    if (!inviter) throw new Error('the store is not open')
+    const { text } = await inviter.invite()
+    return text
+  })
+  ipcMain.handle('diary:pair', (_e, text) => pairWith(text))
   ipcMain.handle('diary:dev', () => ({
     openPast: !!process.env.DIARY_OPEN_PAST,
     replay: !!process.env.DIARY_REPLAY
   }))
 }
+
+// Dev runs (screenshots, pairing checks) must never take the keyboard from a person writing in their own diary.
+const DEV_RUN = !!(process.env.DIARY_SCREENSHOT || process.env.DIARY_TYPE_AND_CLOSE || process.env.DIARY_INVITE_OUT || process.env.DIARY_PAIR_WITH)
 
 function createWindow () {
   win = new BrowserWindow({
@@ -125,6 +207,8 @@ function createWindow () {
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 14, y: 12 },
     backgroundColor: '#fcfcfb',
+    show: !DEV_RUN,
+    focusable: !DEV_RUN,
     webPreferences: {
       preload: join(here, '..', 'preload.cjs'),
       contextIsolation: true,
@@ -146,6 +230,7 @@ function createWindow () {
   win.on('closed', () => { win = null })
 
   win.loadFile(join(here, '..', 'renderer', 'index.html'))
+  if (DEV_RUN) win.once('ready-to-show', () => win.showInactive())
 
   // Dev hook: type a few words into the page, then press the red button before the
   // one-second flush would have run. The file must still hold the words and an end line.
@@ -166,8 +251,6 @@ function createWindow () {
           ta.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }))
           return 'typed'
         })()`)
-        // Wait for the entry to exist (the recorder samples on animation frames, which an
-        // unfocused window throttles), then close before the one-second flush would run.
         const until = Date.now() + 5000
         while (!open && Date.now() < until) await new Promise((r) => setTimeout(r, 25))
         console.log('TYPE_AND_CLOSE ' + typed + (open ? ', entry open' : ', no entry opened within 5s'))
@@ -211,6 +294,24 @@ function watchRollover () {
   }, 60 * 1000)
 }
 
+/** Dev hooks for two instances on one machine: write an invite out, or pair with one read in. */
+async function devPairingHooks () {
+  if (process.env.DIARY_INVITE_OUT && inviter) {
+    const { text } = await inviter.invite()
+    await writeFile(process.env.DIARY_INVITE_OUT, text)
+    console.log('INVITE_WRITTEN')
+  }
+  if (process.env.DIARY_PAIR_WITH) {
+    const text = await readFile(process.env.DIARY_PAIR_WITH, 'utf8')
+    try {
+      await pairWith(text)
+      console.log('PAIRED')
+    } catch (err) {
+      console.log('PAIR_FAILED ' + (err && err.message))
+    }
+  }
+}
+
 app.whenReady().then(async () => {
   // Dev hook: prove the hypercore stack loads and round-trips inside Electron's main process.
   if (process.env.DIARY_HYPER_SPIKE) {
@@ -240,6 +341,7 @@ app.whenReady().then(async () => {
     const t2 = Date.now()
     await reconcile()
     console.log(`housekeeping: seal ${t1 - t0}ms, store ${t2 - t1}ms, reconcile ${Date.now() - t2}ms`)
+    await devPairingHooks()
   })()
 })
 
@@ -250,7 +352,7 @@ app.on('before-quit', (e) => {
   e.preventDefault()
   finishOpen()
     .catch(() => {})
-    .then(() => (hyper ? hyper.close().catch((err) => console.error('store close failed:', err)) : null))
+    .then(() => closeHyper())
     .finally(() => app.quit())
 })
 

@@ -11,9 +11,12 @@ const state = {
   tabs: [{ kind: 'writing', entryId: null }],
   active: 0,
   drawerOpen: false,
-  entries: [],      // newest first, from the main process
-  cache: new Map()  // id → parsed entry
+  entries: [],      // newest first, from the main process, every device
+  cache: new Map(), // id → parsed entry (finished ones only)
+  pairing: { invite: null, message: null, joining: false }
 }
+
+let liveTimer = null // re-reads a remote open entry while it is on screen
 
 const els = {
   tabs: document.getElementById('tabs'),
@@ -28,7 +31,7 @@ function stopReplay () {
   replay = null
 }
 
-const finished = () => state.entries.filter((e) => e.status === 'finished')
+const finished = () => state.entries.filter((e) => e.status === 'finished' || e.remote)
 const entryById = (id) => state.entries.find((e) => e.id === id)
 const activeTab = () => state.tabs[state.active]
 /** Position in the diary, oldest = 1. */
@@ -51,8 +54,35 @@ async function refresh () {
 }
 
 async function loadEntry (id) {
+  const row = entryById(id)
+  const live = row && row.remote && row.status === 'open'
+  if (live) return api.readEntry(id) // still being written elsewhere: never cache
   if (!state.cache.has(id)) state.cache.set(id, await api.readEntry(id))
   return state.cache.get(id)
+}
+
+async function invite () {
+  try {
+    state.pairing.invite = await api.invite()
+    state.pairing.message = null
+  } catch (err) {
+    state.pairing.message = 'could not make an invite: ' + (err.message || err)
+  }
+  render()
+}
+
+async function pairWith (text) {
+  state.pairing.message = 'joining…'
+  state.pairing.joining = false
+  render()
+  try {
+    await api.pair(text)
+    state.pairing.message = 'joined. entries from the other device will appear as they arrive.'
+    state.cache.clear()
+  } catch (err) {
+    state.pairing.message = 'could not join: ' + (err.message || err)
+  }
+  await refresh()
 }
 
 function openPast (id, { newTab = false } = {}) {
@@ -147,6 +177,7 @@ function leaveReplay () {
 
 function render () {
   stopReplay()
+  if (liveTimer) { clearInterval(liveTimer); liveTimer = null }
   for (const t of state.tabs) if (t !== activeTab() && t.mode === 'replay') t.mode = 'still'
 
   renderTabs(els.tabs, state, {
@@ -161,7 +192,9 @@ function render () {
     renderDrawer(els.drawer, state, {
       currentId: tab.kind === 'past' ? tab.entryId : (writing.entry ? writing.entry.id : null),
       writingEntry: writing.entry,
-      onOpen: (id, opts) => openPast(id, opts)
+      onOpen: (id, opts) => openPast(id, opts),
+      onInvite: () => { invite().catch(console.error) },
+      onPair: (text) => { pairWith(text).catch(console.error) }
     })
   }
 
@@ -182,15 +215,24 @@ function render () {
         })
         return
       }
-      renderStill(els.main, entry, {
-        ordinal: ordinalOf(id),
-        besideOf: (bid) => {
-          const e = entryById(bid)
-          return e ? formatDate(e.started, e.tz) : null
-        },
-        onOpen: (bid, opts) => openPast(bid, opts),
-        onScrub: scrubFromStill
-      })
+      const besideOf = (bid) => {
+        const e = entryById(bid)
+        return e ? formatDate(e.started, e.tz) : null
+      }
+      const opts = { ordinal: ordinalOf(id), besideOf, onOpen: (bid, o) => openPast(bid, o), onScrub: scrubFromStill }
+      renderStill(els.main, entry, opts)
+      // An entry being written on another device: re-read it every second while it is on screen.
+      const row = entryById(id)
+      if (row && row.remote && row.status === 'open') {
+        liveTimer = setInterval(async () => {
+          if (activeTab() !== tab) return
+          try {
+            const fresh = await api.readEntry(id)
+            if (activeTab() === tab) renderStill(els.main, fresh, opts)
+            if (fresh.ended) refresh().catch(console.error)
+          } catch (err) { console.error(err) }
+        }, 1000)
+      }
     }).catch(console.error)
   }
 }
