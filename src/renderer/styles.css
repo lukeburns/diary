@@ -109,6 +109,38 @@ body {
 .text { white-space: pre-wrap; overflow-wrap: break-word; padding-bottom: 40vh; }
 .text .dead { color: var(--dead); }
 
+/* The reader's scrubber: a hairline under the date line, only while replaying. */
+.scrub {
+  position: relative;
+  height: 14px;
+  margin: -1.1em 0 1.2em;
+  cursor: pointer;
+  touch-action: none;
+}
+.scrub::before {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; top: 6px;
+  height: 1px;
+  background: var(--line);
+}
+.scrub-played {
+  position: absolute;
+  left: 0; top: 6px;
+  height: 1px;
+  width: 0;
+  background: var(--now);
+  opacity: 0.45;
+}
+.scrub-head {
+  position: absolute;
+  top: 2px;
+  width: 2px;
+  height: 9px;
+  margin-left: -1px;
+  background: var(--now);
+}
+
 /* The writing surface fills the rest of the column. The lab surface takes its type from here. */
 .writing-host {
   flex: 1;

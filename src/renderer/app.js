@@ -179,8 +179,13 @@ function render () {
 
 window.addEventListener('keydown', (e) => {
   if (!e.metaKey && !e.ctrlKey && !e.altKey && activeTab().kind === 'past') {
-    if (e.key === ' ') { toggleReplay(); e.preventDefault(); return }
+    if (e.key === ' ') { if (!e.repeat) toggleReplay(); e.preventDefault(); return }
     if (e.key === 'Escape') { leaveReplay(); e.preventDefault(); return }
+    if (replay && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      replay.step(e.key === 'ArrowRight' ? 1 : -1)
+      e.preventDefault()
+      return
+    }
   }
   if (!e.metaKey || e.ctrlKey || e.altKey) return
   const k = e.key
