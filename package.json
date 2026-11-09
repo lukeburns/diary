@@ -11,11 +11,16 @@
   },
   "license": "UNLICENSED",
   "devDependencies": {
-    "electron": "^45.2.3"
+    "electron": "^45.2.3",
+    "hyperdht": "^6.36.0"
   },
   "dependencies": {
+    "b4a": "^1.9.0",
+    "blind-pairing": "^2.3.1",
     "corestore": "^7.16.1",
     "hyperbee": "^2.27.3",
-    "hyperblobs": "^2.13.0"
+    "hyperblobs": "^2.13.0",
+    "hyperswarm": "^4.17.2",
+    "z32": "^1.1.0"
   }
 }

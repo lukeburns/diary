@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createStore } from '../../src/main/files.js'
-import { createHyper } from '../../src/main/hyper.js'
+import { createHyper } from '../../src/core/hyper.js'
 import { encodeHeader, encodeEvent, encodeEnd } from '../../src/trace/record.js'
 
 const TZ = 'America/Los_Angeles'

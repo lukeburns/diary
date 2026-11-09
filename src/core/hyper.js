@@ -1,27 +1,35 @@
 /**
  * The Holepunch layer: a journal per device, derived from the files and
- * rebuildable from them.
+ * rebuildable from them; paired devices replicated by union.
  *
  *   journal  Hypercore  one per device; an entry is a contiguous block range:
  *                       [header line] [batch of event lines]… [end line]
  *   index    Hyperbee   entry/<id>  → record (header fields, status, stats, text,
  *                                     presence, log: { core, from, to }, file stamp)
  *                       device/<id> → { id, label, journalKey }
+ *                       peer/<id>   → { id, label, indexKey, journalKey }   a paired device
  *
- * The open entry is mirrored into the journal as it is written, one block per
- * flush, so a follower of this device's journal sees the writing as it happens.
- * Both cores are block-encrypted with one key. Nothing here replicates yet.
+ * Every device's cores are encrypted with the one diary key. A paired device's
+ * index and journal are opened here by key, so the Corestore replicates them
+ * over any connection it is given, and the entry list is the union of all
+ * indexes. The open entry is mirrored into the journal as it is written, one
+ * block per flush, so a follower sees the writing as it happens.
  */
 import { stat, readFile } from 'node:fs/promises'
 import { relative } from 'node:path'
 import Corestore from 'corestore'
 import Hyperbee from 'hyperbee'
-import { rowFromParsed } from './files.js'
+import { rowFromParsed } from '../main/files.js'
 import { parseEntry } from '../trace/record.js'
 
 const ENTRY = 'entry/'
 const ENTRY_END = 'entry0' // '/' + 1
+const PEER = 'peer/'
+const PEER_END = 'peer0'
 const LINES_PER_BLOCK = 50 // when re-appending a whole file; live batches are one flush each
+
+const hex = (buf) => buf.toString('hex')
+const unhex = (s) => Buffer.from(s, 'hex')
 
 export function createHyper (storeDir, { key, device }) {
   if (!Buffer.isBuffer(key) || key.length !== 32) throw new Error('hyper: key must be 32 bytes')
@@ -30,11 +38,32 @@ export function createHyper (storeDir, { key, device }) {
   let journal = null
   let readyP = null
   let chain = Promise.resolve()
+  const cores = new Map()     // journal key hex → Hypercore session (own and peers')
+  const peerBees = new Map()  // device id → Hyperbee over that peer's index
 
   function serial (fn) {
     const run = chain.then(fn, fn)
     chain = run.catch(() => {})
     return run
+  }
+
+  function coreFor (keyHex) {
+    let core = cores.get(keyHex)
+    if (!core) {
+      core = store.get({ key: unhex(keyHex), encryption: { key } })
+      cores.set(keyHex, core)
+    }
+    return core
+  }
+
+  async function openPeer (peer) {
+    if (peerBees.has(peer.id)) return
+    const indexCore = store.get({ key: unhex(peer.indexKey), encryption: { key } })
+    await indexCore.ready()
+    const peerBee = new Hyperbee(indexCore, { keyEncoding: 'utf-8', valueEncoding: 'json' })
+    await peerBee.ready()
+    peerBees.set(peer.id, peerBee)
+    await coreFor(peer.journalKey).ready()
   }
 
   function ready () {
@@ -44,31 +73,53 @@ export function createHyper (storeDir, { key, device }) {
       const indexCore = store.get({ name: 'index', encryption: { key } })
       journal = store.get({ name: 'journal-' + device.id, encryption: { key } })
       await Promise.all([indexCore.ready(), journal.ready()])
+      cores.set(hex(journal.key), journal)
       bee = new Hyperbee(indexCore, { keyEncoding: 'utf-8', valueEncoding: 'json' })
       await bee.ready()
-      const rec = { id: device.id, label: device.label, journalKey: journal.key.toString('hex') }
+      const rec = { id: device.id, label: device.label, journalKey: hex(journal.key) }
       const existing = await bee.get('device/' + device.id)
       if (!existing || JSON.stringify(existing.value) !== JSON.stringify(rec)) await bee.put('device/' + device.id, rec)
+      for (const peer of await readPeers()) await openPeer(peer)
     })()
     return readyP
   }
 
-  async function records () {
+  async function readRange (db, gte, lt) {
     const out = []
-    for await (const { value } of bee.createReadStream({ gte: ENTRY, lt: ENTRY_END })) out.push(value)
+    for await (const { value } of db.createReadStream({ gte, lt })) out.push(value)
     return out
+  }
+  const records = () => readRange(bee, ENTRY, ENTRY_END)
+  const readPeers = () => readRange(bee, PEER, PEER_END)
+
+  /**
+   * A replicated core only learns a peer's new length when asked. When a peer is
+   * connected, ask and wait briefly for the answer; when none is, there is nothing
+   * to learn and nothing to wait for.
+   */
+  async function refresh (core) {
+    if (!core.peers || core.peers.length === 0) return
+    try {
+      await Promise.race([core.update({ wait: true }), new Promise((r) => setTimeout(r, 750))])
+    } catch {}
   }
 
   async function getRecord (id) {
-    const node = await bee.get(ENTRY + id)
-    return node ? node.value : null
+    const own = await bee.get(ENTRY + id)
+    if (own) return { rec: own.value, remote: false }
+    for (const peerBee of peerBees.values()) {
+      await refresh(peerBee.core)
+      const node = await peerBee.get(ENTRY + id)
+      if (node) return { rec: node.value, remote: true }
+    }
+    return { rec: null, remote: false }
   }
 
-  function toRow (rec) {
+  function toRow (rec, remote) {
     return {
       id: rec.id, device: rec.device, started: rec.started, tz: rec.tz, status: rec.status,
       final: rec.final, firstWords: rec.firstWords, stats: rec.stats,
-      path: rec.path, log: rec.log || null, presence: rec.presence || []
+      path: rec.path, log: rec.log || null, presence: rec.presence || [], remote
     }
   }
 
@@ -91,7 +142,7 @@ export function createHyper (storeDir, { key, device }) {
     return { from, to: journal.length }
   }
 
-  function recordFor (path, parsed, root, log, file, prev) {
+  function recordFor (path, parsed, root, log, file) {
     const row = rowFromParsed(path, parsed)
     const presence = [...new Set(parsed.events.filter((e) => e.p && e.p.open).map((e) => e.p.open))]
     return {
@@ -101,14 +152,30 @@ export function createHyper (storeDir, { key, device }) {
     }
   }
 
+  const byNewest = (a, b) => Date.parse(b.started) - Date.parse(a.started)
+
   return {
     ready,
 
-    /** The journal's public key, hex: what a paired device would follow. */
-    async journalKey () {
-      await ready()
-      return journal.key.toString('hex')
+    /** What a paired device needs to follow this one. */
+    async indexKey () { await ready(); return hex(bee.core.key) },
+    async journalKey () { await ready(); return hex(journal.key) },
+
+    /** A Corestore replication stream; pipe it to a peer's. */
+    replicate (isInitiatorOrStream, opts) {
+      return store.replicate(isInitiatorOrStream, opts)
     },
+
+    /** Remember a paired device and open its cores so they replicate. */
+    addPeer (peer) {
+      return serial(async () => {
+        await ready()
+        await bee.put(PEER + peer.id, { id: peer.id, label: peer.label, indexKey: peer.indexKey, journalKey: peer.journalKey })
+        await openPeer(peer)
+      })
+    },
+
+    async peers () { await ready(); return readPeers() },
 
     /** Live mirror: an entry begins. The header line becomes the first block of its range. */
     begin (entry, headerLine, root) {
@@ -119,7 +186,7 @@ export function createHyper (storeDir, { key, device }) {
         await bee.put(ENTRY + entry.id, {
           id: entry.id, device: device.id, started: entry.started, tz: entry.tz, status: 'open',
           stats: null, firstWords: '', final: '', presence: [],
-          log: { core: journal.key.toString('hex'), from, to: null },
+          log: { core: hex(journal.key), from, to: null },
           file: null, path: relative(root, entry.path)
         })
       })
@@ -129,7 +196,8 @@ export function createHyper (storeDir, { key, device }) {
     appendBatch (id, text) {
       return serial(async () => {
         await ready()
-        const rec = await getRecord(id)
+        const node = await bee.get(ENTRY + id)
+        const rec = node && node.value
         if (!rec || !rec.log || rec.log.to !== null) return // not an open mirrored entry; reconcile will catch it
         await journal.append(Buffer.from(text))
       })
@@ -139,13 +207,13 @@ export function createHyper (storeDir, { key, device }) {
     end (id, endLine, fileStore) {
       return serial(async () => {
         await ready()
-        const rec = await getRecord(id)
+        const node = await bee.get(ENTRY + id)
+        const rec = node && node.value
         if (!rec || !rec.log || rec.log.to !== null) return
         await journal.append(Buffer.from(endLine))
         const path = await fileStore.pathOf(id)
         const parsed = await fileStore.readPath(path)
-        const next = recordFor(path, parsed, fileStore.root, { ...rec.log, to: journal.length }, await stamp(path))
-        await bee.put(ENTRY + id, next)
+        await bee.put(ENTRY + id, recordFor(path, parsed, fileStore.root, { ...rec.log, to: journal.length }, await stamp(path)))
       })
     },
 
@@ -177,50 +245,65 @@ export function createHyper (storeDir, { key, device }) {
           }
           if (!parsed.header?.id) continue
           const log = parsed.ended
-            ? { core: journal.key.toString('hex'), ...(await appendFile(text)) }
+            ? { core: hex(journal.key), ...(await appendFile(text)) }
             : (prev && prev.log) || null // an open entry is mirrored live; if it was never begun here, it gets a range when it ends
           if (parsed.ended) appended++
-          await bee.put(ENTRY + parsed.header.id, recordFor(path, parsed, root, log, file, prev))
+          await bee.put(ENTRY + parsed.header.id, recordFor(path, parsed, root, log, file))
           indexed++
         }
         return { indexed, appended, unchanged }
       })
     },
 
+    /** This device's entries. */
     async list () {
       await ready()
-      const rows = (await records()).map(toRow)
-      rows.sort((a, b) => Date.parse(b.started) - Date.parse(a.started))
-      return rows
+      return (await records()).map((r) => toRow(r, false)).sort(byNewest)
     },
 
-    /** The entry's text as the journal holds it, open or sealed. */
+    /** Every device's entries, newest first. Remote rows carry `remote: true`. */
+    async listAll () {
+      await ready()
+      const rows = (await records()).map((r) => toRow(r, false))
+      for (const peerBee of peerBees.values()) {
+        await refresh(peerBee.core)
+        for (const rec of await readRange(peerBee, ENTRY, ENTRY_END)) rows.push(toRow(rec, true))
+      }
+      return rows.sort(byNewest)
+    },
+
+    /** The entry's text as its journal holds it, open or sealed, local or remote. */
     async readText (id) {
       await ready()
-      const rec = await getRecord(id)
+      const { rec } = await getRecord(id)
       if (!rec || !rec.log) return null
-      const to = rec.log.to === null ? journal.length : rec.log.to
+      const core = coreFor(rec.log.core)
+      await core.ready()
+      await refresh(core)
+      const to = rec.log.to === null ? core.length : rec.log.to
       const parts = []
-      for (let i = rec.log.from; i < to; i++) parts.push(await journal.get(i))
+      for (let i = rec.log.from; i < to; i++) parts.push(await core.get(i))
       return Buffer.concat(parts).toString()
     },
 
     /**
-     * Blocks of an entry as they exist and as they arrive, for a live follower.
-     * An open entry's range has no end yet, so the stream is live and stops at
-     * the end line itself, which is always the range's last block.
+     * Blocks of an entry as they exist and as they arrive, for a follower, local or
+     * remote. An open entry's range has no end yet, so the stream is live and stops
+     * at the end line itself, which is always the range's last block.
      */
     follow (id) {
       return (async function * () {
         await ready()
-        const rec = await getRecord(id)
+        const { rec } = await getRecord(id)
         if (!rec || !rec.log) return
+        const core = coreFor(rec.log.core)
+        await core.ready()
+        await refresh(core)
         const live = rec.log.to === null
         const opts = live ? { start: rec.log.from, live: true } : { start: rec.log.from, end: rec.log.to }
-        const stream = journal.createReadStream(opts)
+        const stream = core.createReadStream(opts)
         // Read through events rather than `for await`: leaving an async iteration of a
-        // live hypercore stream awaits a close that never arrives. This way the stream
-        // is destroyed without being waited on.
+        // live hypercore stream awaits a close that never arrives.
         const queue = []
         let finished = false
         let failure = null

@@ -4,7 +4,7 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createStore } from './files.js'
 import { getDeviceId } from './device.js'
-import { createHyper } from './hyper.js'
+import { createHyper } from '../core/hyper.js'
 import { loadOrCreateKey } from './key.js'
 import { encodeHeader, encodeEvent, encodeEnd } from '../trace/record.js'
 
