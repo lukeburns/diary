@@ -55,6 +55,7 @@ async function openHyper (userData, swarm) {
     sync = createSync({ hyper, key, bootstrap: BOOTSTRAP, swarm })
     await sync.start()
     inviter = createInviter({ swarm: sync.swarm, hyper, key })
+    hyper.onChange(() => { if (win && !win.isDestroyed()) win.webContents.send('diary:changed') })
   } catch (err) {
     console.error('store unavailable, listing from files:', err)
     hyper = null
@@ -82,9 +83,11 @@ function reconcile () {
 async function listEntries () {
   await settling
   if (!hyper) return store.listEntries()
+  const t0 = Date.now()
   const labels = new Map([[device.id, device.label]])
   for (const p of await hyper.peers()) if (p.id) labels.set(p.id, p.label || 'another device')
   const rows = await hyper.listAll()
+  if (process.env.DIARY_DEBUG) console.log(`list: ${rows.length} rows (${rows.filter((r) => r.remote).length} remote) in ${Date.now() - t0}ms`)
   return rows.map((r) => ({ ...r, label: labels.get(r.device) || 'another device' }))
 }
 
@@ -207,16 +210,23 @@ function createWindow () {
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 14, y: 12 },
     backgroundColor: '#fcfcfb',
+    // Dev runs render offscreen: painted continuously, never shown, never focused.
     show: !DEV_RUN,
-    focusable: !DEV_RUN,
     webPreferences: {
       preload: join(here, '..', 'preload.cjs'),
       contextIsolation: true,
       sandbox: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      offscreen: DEV_RUN,
+      backgroundThrottling: !DEV_RUN
     }
   })
+  if (DEV_RUN) win.webContents.setFrameRate(30)
   win.on('page-title-updated', (e) => e.preventDefault())
+  if (process.env.DIARY_DEBUG) {
+    const t0 = Date.now()
+    win.webContents.on('console-message', (_e, level, message) => console.log(`renderer +${Date.now() - t0}ms [${level}] ${message}`))
+  }
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (e) => e.preventDefault())
 
@@ -230,7 +240,6 @@ function createWindow () {
   win.on('closed', () => { win = null })
 
   win.loadFile(join(here, '..', 'renderer', 'index.html'))
-  if (DEV_RUN) win.once('ready-to-show', () => win.showInactive())
 
   // Dev hook: type a few words into the page, then press the red button before the
   // one-second flush would have run. The file must still hold the words and an end line.

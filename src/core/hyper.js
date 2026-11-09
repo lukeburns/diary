@@ -54,7 +54,10 @@ export function createHyper (storeDir, { key, device }) {
   let readyP = null
   let chain = Promise.resolve()
   const cores = new Map()     // journal key hex → Hypercore session (own and peers')
-  const peerBees = new Map()  // device id → Hyperbee over that peer's index
+  const peerBees = new Map()  // peer index key hex → Hyperbee over that peer's index
+  const peerRows = new Map()  // peer index key hex → last complete read of its entries
+  const changeListeners = new Set()
+  const announce = () => { for (const cb of changeListeners) { try { cb() } catch {} } }
 
   function serial (fn) {
     const run = chain.then(fn, fn)
@@ -62,11 +65,22 @@ export function createHyper (storeDir, { key, device }) {
     return run
   }
 
+  /**
+   * A paired device's cores are mirrored whole, not fetched block by block on
+   * demand: the diary should be entirely here when the other device is away.
+   * An open-ended download also keeps the core's length current, which is what
+   * raises 'append' when the other device writes.
+   */
+  function mirror (core) {
+    core.ready().then(() => core.download({ start: 0, end: -1 })).catch(() => {})
+  }
+
   function coreFor (keyHex) {
     let core = cores.get(keyHex)
     if (!core) {
       core = store.get({ key: unhex(keyHex), encryption: { key } })
       cores.set(keyHex, core)
+      mirror(core)
     }
     return core
   }
@@ -78,6 +92,8 @@ export function createHyper (storeDir, { key, device }) {
     const peerBee = new Hyperbee(indexCore, { keyEncoding: 'utf-8', valueEncoding: 'json' })
     await peerBee.ready()
     peerBees.set(peer.indexKey, peerBee)
+    indexCore.on('append', announce) // a paired device wrote something: whoever is listening should look again
+    mirror(indexCore)
     if (peer.journalKey) await coreFor(peer.journalKey).ready()
   }
 
@@ -87,7 +103,8 @@ export function createHyper (storeDir, { key, device }) {
     const peerBee = peerBees.get(peer.indexKey)
     if (!peerBee) return peer
     await refresh(peerBee.core)
-    const devices = await readRange(peerBee, 'device/', 'device0')
+    let devices = []
+    try { devices = await readRange(peerBee, 'device/', 'device0', { timeoutMs: PEER_READ_MS }) } catch {}
     if (!devices.length) return peer
     const d = devices[0]
     const full = { id: d.id, label: d.label, indexKey: peer.indexKey, journalKey: d.journalKey }
@@ -114,10 +131,49 @@ export function createHyper (storeDir, { key, device }) {
     return readyP
   }
 
-  async function readRange (db, gte, lt) {
+  /**
+   * Read a key range. For a peer's index the blocks may still be on their way, so
+   * a read is given a bounded time and returns what it has; the mirror keeps
+   * fetching, and 'append' will say when there is more.
+   */
+  function readRange (db, gte, lt, { timeoutMs = 0 } = {}) {
+    const stream = db.createReadStream({ gte, lt })
     const out = []
-    for await (const { value } of db.createReadStream({ gte, lt })) out.push(value)
-    return out
+    return new Promise((resolve, reject) => {
+      let done = false
+      const finish = (err) => {
+        if (done) return
+        done = true
+        clearTimeout(timer)
+        if (err) reject(err); else resolve(out)
+      }
+      const timer = timeoutMs ? setTimeout(() => { debug('readRange timed out after', timeoutMs, 'ms with', out.length, 'records, core length', db.core.length); stream.destroy(); finish() }, timeoutMs) : null
+      stream.on('data', ({ value }) => out.push(value))
+      stream.on('end', () => finish())
+      stream.on('close', () => finish())
+      stream.on('error', (err) => finish(err))
+    })
+  }
+  const PEER_READ_MS = 1500
+
+  /** Like readRange, but says whether the read ran to the end or was cut short. */
+  function readRangeComplete (db, gte, lt, { timeoutMs }) {
+    const stream = db.createReadStream({ gte, lt })
+    const rows = []
+    return new Promise((resolve, reject) => {
+      let done = false
+      const finish = (err, complete) => {
+        if (done) return
+        done = true
+        clearTimeout(timer)
+        if (err) reject(err); else resolve({ rows, complete })
+      }
+      const timer = setTimeout(() => { stream.destroy(); finish(null, false) }, timeoutMs)
+      stream.on('data', ({ value }) => rows.push(value))
+      stream.on('end', () => finish(null, true))
+      stream.on('close', () => finish(null, false))
+      stream.on('error', (err) => finish(err))
+    })
   }
   const records = () => readRange(bee, ENTRY, ENTRY_END)
   const readPeers = () => readRange(bee, PEER, PEER_END)
@@ -127,11 +183,15 @@ export function createHyper (storeDir, { key, device }) {
    * connected, ask and wait briefly for the answer; when none is, there is nothing
    * to learn and nothing to wait for.
    */
+  const debug = (...a) => { if (process.env.DIARY_DEBUG) console.log('[hyper]', ...a) }
+
   async function refresh (core) {
-    if (!core.peers || core.peers.length === 0) return
+    if (!core.peers || core.peers.length === 0) { debug('refresh: no peers on', hex(core.key).slice(0, 8), 'length', core.length); return }
+    const t0 = Date.now()
     try {
-      await Promise.race([core.update({ wait: true }), new Promise((r) => setTimeout(r, 750))])
-    } catch {}
+      const r = await Promise.race([core.update({ wait: true }).then(() => 'updated'), new Promise((r) => setTimeout(() => r('timeout'), 750))])
+      debug('refresh', hex(core.key).slice(0, 8), r, 'peers', core.peers.length, 'length', core.length, 'in', Date.now() - t0, 'ms')
+    } catch (err) { debug('refresh failed', err.message) }
   }
 
   async function getRecord (id) {
@@ -139,8 +199,10 @@ export function createHyper (storeDir, { key, device }) {
     if (own) return { rec: own.value, remote: false }
     for (const peerBee of peerBees.values()) {
       await refresh(peerBee.core)
-      const node = await peerBee.get(ENTRY + id)
-      if (node) return { rec: node.value, remote: true }
+      try {
+        const node = await peerBee.get(ENTRY + id, { timeout: PEER_READ_MS })
+        if (node) return { rec: node.value, remote: true }
+      } catch {}
     }
     return { rec: null, remote: false }
   }
@@ -212,6 +274,12 @@ export function createHyper (storeDir, { key, device }) {
       const out = []
       for (const peer of await readPeers()) out.push(await resolvePeer(peer))
       return out
+    },
+
+    /** Called whenever a paired device's index grows. Returns an unsubscribe. */
+    onChange (cb) {
+      changeListeners.add(cb)
+      return () => changeListeners.delete(cb)
     },
 
     /** Live mirror: an entry begins. The header line becomes the first block of its range. */
@@ -302,9 +370,20 @@ export function createHyper (storeDir, { key, device }) {
     async listAll () {
       await ready()
       const rows = (await records()).map((r) => toRow(r, false))
-      for (const peerBee of peerBees.values()) {
+      for (const [indexKey, peerBee] of peerBees) {
+        // A peer nobody is connected to cannot have changed since we last read it;
+        // reuse that read rather than wait on blocks that cannot arrive.
+        const connected = peerBee.core.peers && peerBee.core.peers.length > 0
+        if (!connected && peerRows.has(indexKey)) {
+          for (const rec of peerRows.get(indexKey)) rows.push(toRow(rec, true))
+          continue
+        }
         await refresh(peerBee.core)
-        for (const rec of await readRange(peerBee, ENTRY, ENTRY_END)) rows.push(toRow(rec, true))
+        try {
+          const recs = await readRangeComplete(peerBee, ENTRY, ENTRY_END, { timeoutMs: connected ? PEER_READ_MS : 250 })
+          if (recs.complete) peerRows.set(indexKey, recs.rows)
+          for (const rec of recs.rows) rows.push(toRow(rec, true))
+        } catch {}
       }
       return rows.sort(byNewest)
     },
@@ -318,8 +397,13 @@ export function createHyper (storeDir, { key, device }) {
       await core.ready()
       await refresh(core)
       const to = rec.log.to === null ? core.length : rec.log.to
+      debug('readText', id.slice(0, 8), 'core', rec.log.core.slice(0, 8), 'peers', core.peers.length, 'length', core.length, 'range', rec.log.from, to)
       const parts = []
-      for (let i = rec.log.from; i < to; i++) parts.push(await core.get(i))
+      for (let i = rec.log.from; i < to; i++) {
+        const t0 = Date.now()
+        parts.push(await core.get(i))
+        if (Date.now() - t0 > 500) debug('readText block', i, 'took', Date.now() - t0, 'ms')
+      }
       return Buffer.concat(parts).toString()
     },
 

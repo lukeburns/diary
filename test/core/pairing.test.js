@@ -78,6 +78,15 @@ test('a fresh device pairs by invite and both sides end up as each other\'s peer
   assert.equal(laptop.id, devA.id)
   assert.equal(laptop.label, 'laptop')
   assert.equal(laptop.journalKey, await hyperA.journalKey())
+
+  // And the other way: the phone writes, the laptop sees it.
+  const filesB = createStore(rootB)
+  const eb = await filesB.createEntry({ device: devB.id, started: new Date('2026-11-09T17:00:00.000Z'), tz: TZ })
+  await filesB.appendEvents(eb.id, [frame(0, 0, 0, 'hello laptop', 12)])
+  await filesB.finishEntry(eb.id, 500)
+  await hyperB.reconcile(filesB)
+  assert.ok(await until(async () => (await hyperA.listAll()).some((r) => r.id === eb.id)), 'the laptop lists the phone\'s entry')
+  assert.equal(await hyperA.readText(eb.id), await readFile(eb.path, 'utf8'))
 })
 
 test('an invite admits one device; a second use is refused', async (t) => {

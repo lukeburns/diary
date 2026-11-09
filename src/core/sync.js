@@ -40,11 +40,16 @@ export function createSync ({ hyper, key, bootstrap, swarm } = {}) {
     topic,
     get connections () { return connections },
 
+    /** Join and return at once; discovery proceeds in the background. */
     async start () {
       await hyper.ready()
       for (const socket of swarm.connections) attach(socket)
       discovery = swarm.join(topic, { server: true, client: true })
-      await discovery.flushed()
+    },
+
+    /** Wait until the join has been announced and looked up; for tests and pairing. */
+    async announced () {
+      if (discovery) await discovery.flushed()
     },
 
     /** Wait for pending discovery and connections; heavy, for tests and pairing. */

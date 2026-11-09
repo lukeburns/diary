@@ -50,6 +50,12 @@ const writing = createWriting(api, {
 
 async function refresh () {
   state.entries = await api.listEntries()
+  // Dev hook: open the newest entry as soon as there is one.
+  if (state.devOpenPastPending && finished().length) {
+    state.devOpenPastPending = false
+    openPast(finished()[0].id, { newTab: true })
+    return
+  }
   render()
 }
 
@@ -262,14 +268,23 @@ window.addEventListener('keydown', (e) => {
   if (handled) e.preventDefault()
 })
 
+// Another device wrote something: look again, but not more than a few times a second.
+let changedTimer = null
+api.onChanged(() => {
+  if (changedTimer) return
+  changedTimer = setTimeout(() => { changedTimer = null; refresh().catch(console.error) }, 300)
+})
+
 async function init () {
   // The page first: the writing tab must be there before any storage work finishes.
   render()
   await refresh()
+  console.log(`init: ${state.entries.length} entries after first list`)
   const flags = await api.devFlags()
   if (flags.openPast) {
     const list = finished()
     if (list[0]) openPast(list[0].id, { newTab: true })
+    else state.devOpenPastPending = true
     state.drawerOpen = true
     if (flags.replay && activeTab().kind === 'past') activeTab().mode = 'replay'
     render()
