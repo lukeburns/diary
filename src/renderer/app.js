@@ -1,5 +1,6 @@
 import { createWriting } from './views/writing.js'
 import { renderStill } from './views/still.js'
+import { mountReplay } from './views/replay.js'
 import { renderTabs } from './tabs.js'
 import { renderDrawer } from './drawer.js'
 import { formatDate } from './dates.js'
@@ -18,6 +19,13 @@ const els = {
   tabs: document.getElementById('tabs'),
   drawer: document.getElementById('drawer'),
   main: document.getElementById('main')
+}
+
+let replay = null // the mounted player, while a past tab is replaying
+
+function stopReplay () {
+  if (replay) replay.destroy()
+  replay = null
 }
 
 const finished = () => state.entries.filter((e) => e.status === 'finished')
@@ -50,11 +58,12 @@ async function loadEntry (id) {
 function openPast (id, { newTab = false } = {}) {
   const tab = activeTab()
   if (newTab || tab.kind === 'writing') {
-    state.tabs.push({ kind: 'past', entryId: id })
+    state.tabs.push({ kind: 'past', entryId: id, mode: 'still' })
     state.active = state.tabs.length - 1
   } else {
     if (tab.entryId !== id) writing.presence('close', tab.entryId)
     tab.entryId = id
+    tab.mode = 'still'
   }
   writing.presence('open', id)
   render()
@@ -105,7 +114,29 @@ async function newEntry () {
   writing.focus()
 }
 
+/** Space on a past tab starts replay, then pauses and resumes it. Esc returns to the still. */
+function toggleReplay () {
+  const tab = activeTab()
+  if (tab.kind !== 'past') return
+  if (tab.mode === 'replay' && replay) {
+    replay.toggle()
+    return
+  }
+  tab.mode = 'replay'
+  render()
+}
+
+function leaveReplay () {
+  const tab = activeTab()
+  if (tab.kind !== 'past' || tab.mode !== 'replay') return
+  tab.mode = 'still'
+  render()
+}
+
 function render () {
+  stopReplay()
+  for (const t of state.tabs) if (t !== activeTab() && t.mode === 'replay') t.mode = 'still'
+
   renderTabs(els.tabs, state, {
     entryById,
     writingEntry: writing.entry,
@@ -131,6 +162,10 @@ function render () {
     const id = tab.entryId
     loadEntry(id).then((entry) => {
       if (activeTab() !== tab) return
+      if (tab.mode === 'replay') {
+        replay = mountReplay(els.main, entry, { ordinal: ordinalOf(id) })
+        return
+      }
       renderStill(els.main, entry, {
         ordinal: ordinalOf(id),
         besideOf: (bid) => {
@@ -143,6 +178,10 @@ function render () {
 }
 
 window.addEventListener('keydown', (e) => {
+  if (!e.metaKey && !e.ctrlKey && !e.altKey && activeTab().kind === 'past') {
+    if (e.key === ' ') { toggleReplay(); e.preventDefault(); return }
+    if (e.key === 'Escape') { leaveReplay(); e.preventDefault(); return }
+  }
   if (!e.metaKey || e.ctrlKey || e.altKey) return
   const k = e.key
   let handled = true
@@ -171,6 +210,7 @@ async function init () {
     const list = finished()
     if (list[0]) openPast(list[0].id, { newTab: true })
     state.drawerOpen = true
+    if (flags.replay && activeTab().kind === 'past') activeTab().mode = 'replay'
     render()
   }
 }

@@ -1,0 +1,54 @@
+/**
+ * Replay: the lab player on a read-only surface. Deletion vanishes, as the writer
+ * saw it. The date line is the only control and the only clock: the start time
+ * stays, and the time at the current writing position advances in pink.
+ */
+import { createSurface } from '../../trace/surface.js'
+import { createPlayer } from '../../trace/player.js'
+import { createPace } from '../../trace/timeline.js'
+import { frames } from '../../trace/record.js'
+import { formatDate, formatClock } from '../dates.js'
+
+export function mountReplay (container, entry, { ordinal }) {
+  const header = entry.header || {}
+  container.replaceChildren()
+
+  const col = document.createElement('div')
+  col.className = 'col replaying'
+
+  const dateline = document.createElement('div')
+  dateline.className = 'dateline'
+  const left = document.createElement('span')
+  const dateEl = document.createElement('span')
+  dateEl.textContent = header.started ? formatDate(header.started, header.tz) : ''
+  const clock = document.createElement('span')
+  clock.className = 'clock'
+  left.append(dateEl, clock)
+  const ordinalEl = document.createElement('span')
+  ordinalEl.className = 'ordinal'
+  ordinalEl.textContent = ordinal ? String(ordinal) : ''
+  dateline.append(left, ordinalEl)
+
+  const host = document.createElement('div')
+  host.className = 'writing-host'
+  col.append(dateline, host)
+  container.append(col)
+
+  const surface = createSurface(host)
+  surface.setEditable(false)
+
+  const player = createPlayer({
+    session: { events: frames(entry.events) },
+    surface,
+    pace: createPace(),
+    onFrame: (f) => {
+      if (header.started) clock.textContent = formatClock(header.started, header.tz, f.writing)
+    }
+  })
+  player.play()
+
+  return {
+    toggle: () => player.toggle(),
+    destroy: () => player.destroy()
+  }
+}
