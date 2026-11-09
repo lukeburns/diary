@@ -62,6 +62,14 @@
       if (!drawer || drawer.hidden) return
       if (e.target.closest('#drawer .row') || e.target.closest('#tabs .tab')) setTimeout(() => press('\\'), 0)
     }, true)
+    // While the drawer is up nothing is being written: drop the keyboard and the
+    // caret, which iOS otherwise paints above the drawer.
+    const drawer = document.getElementById('drawer')
+    if (drawer) {
+      new MutationObserver(() => {
+        if (!drawer.hidden && document.activeElement && document.activeElement.blur) document.activeElement.blur()
+      }).observe(drawer, { attributes: true, attributeFilter: ['hidden'] })
+    }
     // Leaving replay: a tap on the date line while replaying.
     document.addEventListener('click', (e) => {
       if (e.target.closest('.replaying .dateline')) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))

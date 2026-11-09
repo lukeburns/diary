@@ -36,6 +36,18 @@ The foot of the drawer (⌘\) has two quiet acts. "invite a device" shows a sing
 
 Paired devices find each other over the Hyperswarm DHT on a topic derived from the diary key, and replicate each other's index and journal whole, so each holds the entire diary. There is no server. Entries from another device list with its name; an entry still being written there opens and re-reads itself each second. Both devices must be awake to sync; an always-on blind peer is the next step.
 
+## Phone
+
+The same page in a WebView, the same core in a Bare worker, in an Expo app under `mobile/`.
+
+    npm run build:web                 # bundles the page into mobile/web/index.html.js
+    cd mobile && npx expo prebuild --platform ios --no-install && (cd ios && pod install)
+    npx expo run:ios --device "iPhone 17"
+
+The phone makes its own device id and diary key on first start (kept in the keychain). To join a desktop diary, open the drawer, tap "join another diary" and paste an invite from the desktop's "invite a device"; the phone drops its own empty diary and adopts the desktop's key. Leaving the app finishes the open entry. Installing on a real iPhone needs your Apple ID selected for signing in Xcode.
+
+In a development build the app also polls `http://localhost:8790/command.json` on the Mac, so a test can drive the simulator without tapping it: `{"id": 1, "pair": "<invite>"}` joins a diary, `{"id": 2, "js": "..."}` runs script inside the page. Each id runs once. Serve a directory holding that file with `python3 -m http.server 8790 --bind 127.0.0.1`. (The `diary://pair?invite=` link exists too, but `simctl openurl` shows an "Open in diary?" prompt that only a tap dismisses.)
+
 ## Development
 
     npm test

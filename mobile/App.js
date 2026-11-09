@@ -125,8 +125,40 @@ export default function App () {
     const linkSub = Linking.addEventListener('url', onUrl)
     Linking.getInitialURL().then((url) => { if (url) onUrl({ url }) }).catch(() => {})
 
+    // Development only, simulator only: a command channel for tests that cannot
+    // tap the screen. The Mac may serve command.json on its loopback port 8790:
+    //   {"id": 1, "pair": "<invite>"}  or  {"id": 2, "js": "<run inside the page>"}
+    // Each id runs once. Nothing here exists in a release build.
+    let devTimer = null
+    if (__DEV__) {
+      const devUrl = 'http://localhost:8790/command.json'
+      console.log('diary: dev channel ' + devUrl)
+      let lastId = null
+      const poll = async () => {
+        try {
+          const res = await fetch(devUrl, { cache: 'no-store' })
+          if (res.ok) {
+            const cmd = await res.json()
+            if (cmd && cmd.id !== undefined && cmd.id !== lastId) {
+              lastId = cmd.id
+              if (cmd.pair && rpcRef.current) {
+                console.log('diary: dev pair')
+                pairWith(cmd.pair)
+                  .then(() => console.log('diary: paired'))
+                  .catch((err) => console.log('diary: pair failed ' + err.message))
+              }
+              if (cmd.js && web.current) { console.log('diary: dev js'); web.current.injectJavaScript(cmd.js + '; true;') }
+            }
+          }
+        } catch {}
+        if (!cancelled) devTimer = setTimeout(poll, 1500)
+      }
+      devTimer = setTimeout(poll, 1500)
+    }
+
     return () => {
       cancelled = true
+      if (devTimer) clearTimeout(devTimer)
       sub.remove()
       linkSub.remove()
       // Release the store so the next start (a reload) can open it.
