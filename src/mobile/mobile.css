@@ -1,9 +1,29 @@
-/* The same page on a phone: no title bar, the drawer over the page, bigger taps. */
+/* The same page on a phone: no title bar, the drawer at the left with the page pushed beside it, bigger taps. */
 html, body { -webkit-text-size-adjust: 100%; overscroll-behavior: none; }
-#tabs { height: 44px; padding: 0 56px; gap: 22px; font-size: 14px; -webkit-app-region: none; }
+:root { --drawer-w: 300px; --slide: 260ms cubic-bezier(.2, .8, .2, 1); }
+#tabs { height: 44px; padding: 0 64px; gap: 22px; font-size: 14px; -webkit-app-region: none; }
 #tabs .tab { padding: 10px 4px; }
-#body { position: relative; }
-#drawer { position: absolute; inset: 0; width: 100%; z-index: 3; background: var(--field); border-right: 0; font-size: 14px; }
+#body { position: relative; overflow: hidden; }
+
+#drawer {
+  position: absolute; top: 0; bottom: 0; left: 0;
+  width: var(--drawer-w); z-index: 3;
+  background: var(--field); border-right: 1px solid var(--line); font-size: 14px;
+  transform: translateX(0);
+  transition: transform var(--slide);
+  will-change: transform;
+}
+body #drawer[hidden] {
+  display: flex;
+  transform: translateX(-100%);
+  visibility: hidden;
+  transition: transform var(--slide), visibility 0s linear 260ms;
+}
+#main { transition: transform var(--slide); will-change: transform; }
+body.drawer-open #main { transform: translateX(var(--drawer-w)); }
+body.dragging #drawer, body.dragging #main { transition: none; }
+body.dragging #drawer { visibility: visible; }
+
 #drawer .row { padding: 10px 18px; }
 #drawer .row .w { font-size: 15px; }
 #drawer .row .who { font-size: 12px; }
@@ -11,13 +31,11 @@ html, body { -webkit-text-size-adjust: 100%; overscroll-behavior: none; }
 .text { padding-bottom: 50vh; }
 .writing-host { min-height: 50vh; }
 
-/* Controls the phone has to offer with a finger: the drawer, finishing, and leaving replay. */
+/* The one control a finger needs: finishing, on the writing tab. */
 .m-btn {
-  position: fixed; top: 6px; z-index: 5;
+  position: fixed; top: 6px; right: 6px; z-index: 5;
   font: 14px var(--sans); color: var(--date);
   background: none; border: 0; padding: 8px 10px;
 }
 .m-btn:active { color: var(--ink); }
-#m-entries { left: 6px; }
-#m-finish { right: 6px; }
-#m-finish[hidden] { display: none; }
+.m-btn[hidden] { display: none; }

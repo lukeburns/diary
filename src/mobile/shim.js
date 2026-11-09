@@ -40,36 +40,104 @@
   window.addEventListener('message', (e) => receive(e.data))
   document.addEventListener('message', (e) => receive(e.data))
 
-  // A finger has no ⌘. Two small controls stand in for the keys the page listens to.
+  // A finger has no ⌘. The page keeps listening for its keys; the phone sends them.
   const press = (key, extra = {}) => window.dispatchEvent(new KeyboardEvent('keydown', { key, metaKey: true, bubbles: true, cancelable: true, ...extra }))
   document.addEventListener('DOMContentLoaded', () => {
-    const entries = document.createElement('button')
-    entries.id = 'm-entries'
-    entries.className = 'm-btn'
-    entries.type = 'button'
-    entries.textContent = 'entries'
-    entries.addEventListener('click', () => press('\\'))
+    const body = document.body
+    const drawer = document.getElementById('drawer')
+    const main = document.getElementById('main')
+    const tabs = document.getElementById('tabs')
+
+    // One control stands in for ⌘Enter, and only where it means something: the writing tab.
     const finish = document.createElement('button')
     finish.id = 'm-finish'
     finish.className = 'm-btn'
     finish.type = 'button'
     finish.textContent = 'finish'
     finish.addEventListener('click', () => press('Enter'))
-    document.body.append(entries, finish)
-    // Opening an entry from the drawer closes the drawer on a phone; so does a tap on a tab.
-    document.addEventListener('click', (e) => {
-      const drawer = document.getElementById('drawer')
-      if (!drawer || drawer.hidden) return
-      if (e.target.closest('#drawer .row') || e.target.closest('#tabs .tab')) setTimeout(() => press('\\'), 0)
-    }, true)
-    // While the drawer is up nothing is being written: drop the keyboard and the
-    // caret, which iOS otherwise paints above the drawer.
-    const drawer = document.getElementById('drawer')
-    if (drawer) {
-      new MutationObserver(() => {
-        if (!drawer.hidden && document.activeElement && document.activeElement.blur) document.activeElement.blur()
-      }).observe(drawer, { attributes: true, attributeFilter: ['hidden'] })
+    body.append(finish)
+    const placeFinish = () => { finish.hidden = drawer && !drawer.hidden ? true : !document.querySelector('#tabs .tab.writing.active') }
+    if (tabs) new MutationObserver(placeFinish).observe(tabs, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] })
+    placeFinish()
+
+    if (!drawer || !main) return
+
+    // The drawer is the desktop's: a panel at the left with the page beside it.
+    // On a phone it slides in from the left edge and pushes the page over.
+    const width = () => Math.min(Math.round(window.innerWidth * 0.82), 340)
+    const setWidth = () => document.documentElement.style.setProperty('--drawer-w', width() + 'px')
+    setWidth()
+    window.addEventListener('resize', setWidth)
+
+    // Drawer state lives in the page; mirror it on <body> for the layout, and
+    // drop the keyboard and caret while it is up (iOS paints the caret above it).
+    const mirror = () => {
+      body.classList.toggle('drawer-open', !drawer.hidden)
+      if (!drawer.hidden && document.activeElement && document.activeElement.blur) document.activeElement.blur()
+      placeFinish()
     }
+    new MutationObserver(mirror).observe(drawer, { attributes: true, attributeFilter: ['hidden'] })
+    mirror()
+
+    // Choosing an entry or a tab closes the drawer; so does a tap on the page beside it.
+    document.addEventListener('click', (e) => {
+      if (drawer.hidden) return
+      if (e.target.closest('#drawer .row') || e.target.closest('#tabs .tab')) { setTimeout(() => press('\\'), 0); return }
+      if (e.target.closest('#main')) { e.preventDefault(); e.stopPropagation(); press('\\') }
+    }, true)
+
+    // The swipe. From the left edge opens; leftward anywhere closes. The panel
+    // and the page follow the finger; on release they settle by distance or speed.
+    let touch = null
+    const place = (offset) => {
+      drawer.style.transform = `translateX(${offset - width()}px)`
+      main.style.transform = `translateX(${offset}px)`
+    }
+    const settle = (fn) => {
+      body.classList.remove('dragging')
+      fn()
+      requestAnimationFrame(() => { drawer.style.transform = ''; main.style.transform = '' })
+    }
+    document.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1) { touch = null; return }
+      const t = e.touches[0]
+      const open = !drawer.hidden
+      if (!open && t.clientX > 28) return
+      touch = { x0: t.clientX, y0: t.clientY, x: t.clientX, t0: Date.now(), mode: open ? 'close' : 'open', dragging: false }
+    }, { passive: true })
+    document.addEventListener('touchmove', (e) => {
+      if (!touch) return
+      const t = e.touches[0]
+      const dx = t.clientX - touch.x0
+      const dy = t.clientY - touch.y0
+      touch.x = t.clientX
+      if (!touch.dragging) {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return
+        if (Math.abs(dy) > Math.abs(dx) || (touch.mode === 'open' ? dx < 0 : dx > 0)) { touch = null; return }
+        touch.dragging = true
+        body.classList.add('dragging')
+        place(touch.mode === 'open' ? 0 : width())
+        if (touch.mode === 'open') press('\\') // the page opens it; the inline transform holds it at the finger
+      }
+      e.preventDefault()
+      const w = width()
+      place(Math.max(0, Math.min(w, touch.mode === 'open' ? dx : w + dx)))
+    }, { passive: false })
+    const end = () => {
+      if (!touch) return
+      const was = touch
+      touch = null
+      if (!was.dragging) return
+      const w = width()
+      const dx = was.x - was.x0
+      const speed = dx / Math.max(1, Date.now() - was.t0) // px per ms, signed
+      const offset = was.mode === 'open' ? dx : w + dx
+      const open = Math.abs(speed) > 0.3 ? speed > 0 : offset > w / 2
+      settle(() => { if (open === drawer.hidden) press('\\') })
+    }
+    document.addEventListener('touchend', end)
+    document.addEventListener('touchcancel', end)
+
     // Leaving replay: a tap on the date line while replaying.
     document.addEventListener('click', (e) => {
       if (e.target.closest('.replaying .dateline')) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))

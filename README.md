@@ -44,7 +44,7 @@ The same page in a WebView, the same core in a Bare worker, in an Expo app under
     cd mobile && npx expo prebuild --platform ios --no-install && (cd ios && pod install)
     npx expo run:ios --device "iPhone 17"
 
-The phone makes its own device id and diary key on first start (kept in the keychain). To join a desktop diary, open the drawer, tap "join another diary" and paste an invite from the desktop's "invite a device"; the phone drops its own empty diary and adopts the desktop's key. Leaving the app finishes the open entry. Installing on a real iPhone needs your Apple ID selected for signing in Xcode.
+The phone makes its own device id and diary key on first start (kept in the keychain). The entries drawer is the desktop's: swipe in from the left edge and it slides in with the page pushed beside it; a tap on the page, an entry or a tab closes it. "finish" sits at the top right of the writing tab only. To join a desktop diary, open the drawer, tap "join another diary" and paste an invite from the desktop's "invite a device"; the phone drops its own empty diary and adopts the desktop's key. Leaving the app finishes the open entry. Installing on a real iPhone needs your Apple ID selected for signing in Xcode.
 
 In a development build the app also polls `http://localhost:8790/command.json` on the Mac, so a test can drive the simulator without tapping it: `{"id": 1, "pair": "<invite>"}` joins a diary, `{"id": 2, "js": "..."}` runs script inside the page. Each id runs once. Serve a directory holding that file with `python3 -m http.server 8790 --bind 127.0.0.1`. (The `diary://pair?invite=` link exists too, but `simctl openurl` shows an "Open in diary?" prompt that only a tap dismisses.)
 

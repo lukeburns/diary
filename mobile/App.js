@@ -133,14 +133,14 @@ export default function App () {
     if (__DEV__) {
       const devUrl = 'http://localhost:8790/command.json'
       console.log('diary: dev channel ' + devUrl)
-      let lastId = null
+      // Remembered across fast refreshes, so a reload does not run the last command again.
       const poll = async () => {
         try {
           const res = await fetch(devUrl, { cache: 'no-store' })
           if (res.ok) {
             const cmd = await res.json()
-            if (cmd && cmd.id !== undefined && cmd.id !== lastId) {
-              lastId = cmd.id
+            if (cmd && cmd.id !== undefined && cmd.id !== globalThis.__diaryDevLastId) {
+              globalThis.__diaryDevLastId = cmd.id
               if (cmd.pair && rpcRef.current) {
                 console.log('diary: dev pair')
                 pairWith(cmd.pair)
