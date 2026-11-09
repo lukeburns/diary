@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu } from 'electron'
 import { writeFile } from 'node:fs/promises'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -53,8 +53,9 @@ function flushRenderer () {
 function registerIpc () {
   ipcMain.handle('diary:list', () => store.listEntries())
   ipcMain.handle('diary:read', (_e, id) => store.readEntry(id))
-  ipcMain.handle('diary:create', async () => {
-    const entry = await store.createEntry({ device: device.id })
+  ipcMain.handle('diary:create', async (_e, opts = {}) => {
+    const started = Number.isFinite(opts.startedMs) ? new Date(opts.startedMs) : new Date()
+    const entry = await store.createEntry({ device: device.id, started })
     open = { id: entry.id, startedMs: Date.parse(entry.started) }
     lastEventAt = Date.now()
     return entry
@@ -81,6 +82,8 @@ function createWindow () {
     minWidth: 640,
     minHeight: 400,
     title: todayTitle(),
+    titleBarStyle: 'hiddenInset',
+    trafficLightPosition: { x: 14, y: 12 },
     backgroundColor: '#fcfcfb',
     webPreferences: {
       preload: join(here, '..', 'preload.cjs'),
@@ -118,7 +121,18 @@ function watchRollover () {
   }, 60 * 1000)
 }
 
+// No "Close Window" item, so ⌘W reaches the page and closes a tab instead.
+function installMenu () {
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: app.name, submenu: [{ role: 'about' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] },
+    { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
+    { label: 'View', submenu: [{ role: 'toggleDevTools' }] },
+    { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }] }
+  ]))
+}
+
 app.whenReady().then(async () => {
+  installMenu()
   const userData = app.getPath('userData')
   device = await getDeviceId(userData)
   store = createStore(userData)

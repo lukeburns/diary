@@ -4,7 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron')
 contextBridge.exposeInMainWorld('diary', {
   listEntries: () => ipcRenderer.invoke('diary:list'),
   readEntry: (id) => ipcRenderer.invoke('diary:read', id),
-  createEntry: () => ipcRenderer.invoke('diary:create'),
+  createEntry: (opts) => ipcRenderer.invoke('diary:create', opts),
   appendEvents: (id, events) => ipcRenderer.invoke('diary:append', id, events),
   finishEntry: (id, t) => ipcRenderer.invoke('diary:finish', id, t),
   device: () => ipcRenderer.invoke('diary:device'),
