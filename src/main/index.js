@@ -1,9 +1,11 @@
-import { app, BrowserWindow, ipcMain, Menu } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, safeStorage } from 'electron'
 import { writeFile } from 'node:fs/promises'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createStore } from './files.js'
 import { getDeviceId } from './device.js'
+import { createHyper } from './hyper.js'
+import { loadOrCreateKey } from './key.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 
@@ -15,6 +17,32 @@ const RENDERER_FINISH_WAIT_MS = 1500
 let store
 let device
 let win
+let hyper = null              // the Holepunch layer, or null if it failed to open
+let settling = Promise.resolve() // the reconcile a list must wait for
+
+/** Open the encrypted store; if anything fails, the diary runs from files alone. */
+async function openHyper (userData) {
+  try {
+    const key = await loadOrCreateKey(userData, safeStorage)
+    const h = createHyper(join(userData, 'store'), { key, device })
+    await h.ready()
+    hyper = h
+  } catch (err) {
+    console.error('store unavailable, listing from files:', err)
+    hyper = null
+  }
+}
+
+function reconcile () {
+  if (!hyper) return Promise.resolve()
+  settling = hyper.reconcile(store).catch((err) => console.error('reconcile failed:', err))
+  return settling
+}
+
+async function listEntries () {
+  await settling
+  return hyper ? hyper.list() : store.listEntries()
+}
 let open = null // { id, startedMs } while an entry is being written
 let lastEventAt = 0
 let closing = false
@@ -52,17 +80,19 @@ function finishOpen () {
     const { id, startedMs } = open
     open = null
     await store.finishEntry(id, Date.now() - startedMs)
+    await reconcile()
   })
 }
 
 function registerIpc () {
-  ipcMain.handle('diary:list', () => store.listEntries())
+  ipcMain.handle('diary:list', () => listEntries())
   ipcMain.handle('diary:read', (_e, id) => store.readEntry(id))
   ipcMain.handle('diary:create', async (_e, opts = {}) => {
     const started = Number.isFinite(opts.startedMs) ? new Date(opts.startedMs) : new Date()
     const entry = await store.createEntry({ device: device.id, started })
     open = { id: entry.id, startedMs: Date.parse(entry.started) }
     lastEventAt = Date.now()
+    reconcile()
     return entry
   })
   ipcMain.handle('diary:append', async (_e, id, events) => {
@@ -72,6 +102,7 @@ function registerIpc () {
   ipcMain.handle('diary:finish', async (_e, id, t) => {
     if (open && open.id === id) open = null
     await store.finishEntry(id, t)
+    await reconcile()
   })
   ipcMain.handle('diary:device', () => device)
   ipcMain.handle('diary:dev', () => ({
@@ -183,17 +214,24 @@ app.whenReady().then(async () => {
   registerIpc()
   createWindow()
   watchRollover()
-  // Sealing crashed files is housekeeping; it must never keep the window from opening.
-  store.sealUnsealed().catch((err) => console.error('sealUnsealed failed:', err))
+  // Housekeeping runs behind the window, never in front of it: seal crashed files,
+  // open the store, bring the index up to date. Lists wait for it; the page does not.
+  settling = (async () => {
+    await store.sealUnsealed().catch((err) => console.error('sealUnsealed failed:', err))
+    await openHyper(userData)
+    await reconcile()
+  })()
 })
 
-// Finish the open entry before letting quit proceed. Always app.quit(), never app.exit().
+// Finish the open entry, close the store, then let quit proceed. Always app.quit(), never app.exit().
 app.on('before-quit', (e) => {
   if (quitting) return
   quitting = true
-  if (!open) return
   e.preventDefault()
-  finishOpen().catch(() => {}).finally(() => app.quit())
+  finishOpen()
+    .catch(() => {})
+    .then(() => (hyper ? hyper.close().catch((err) => console.error('store close failed:', err)) : null))
+    .finally(() => app.quit())
 })
 
 app.on('window-all-closed', () => app.quit())
