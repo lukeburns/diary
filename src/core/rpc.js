@@ -13,7 +13,8 @@ export function createRpc (stream, { handlers = {}, onEvent = () => {} } = {}) {
   const pending = new Map()
 
   function send (obj) {
-    stream.write(JSON.stringify(obj) + '\n')
+    const line = JSON.stringify(obj) + '\n'
+    stream.write(typeof Buffer !== 'undefined' ? Buffer.from(line) : line)
   }
 
   async function handle (msg) {

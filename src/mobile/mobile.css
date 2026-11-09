@@ -1,0 +1,23 @@
+/* The same page on a phone: no title bar, the drawer over the page, bigger taps. */
+html, body { -webkit-text-size-adjust: 100%; overscroll-behavior: none; }
+#tabs { height: 44px; padding: 0 56px; gap: 22px; font-size: 14px; -webkit-app-region: none; }
+#tabs .tab { padding: 10px 4px; }
+#body { position: relative; }
+#drawer { position: absolute; inset: 0; width: 100%; z-index: 3; background: var(--field); border-right: 0; font-size: 14px; }
+#drawer .row { padding: 10px 18px; }
+#drawer .row .w { font-size: 15px; }
+#drawer .row .who { font-size: 12px; }
+.col { padding: 18px 20px 0; max-width: none; }
+.text { padding-bottom: 50vh; }
+.writing-host { min-height: 50vh; }
+
+/* Controls the phone has to offer with a finger: the drawer, finishing, and leaving replay. */
+.m-btn {
+  position: fixed; top: 6px; z-index: 5;
+  font: 14px var(--sans); color: var(--date);
+  background: none; border: 0; padding: 8px 10px;
+}
+.m-btn:active { color: var(--ink); }
+#m-entries { left: 6px; }
+#m-finish { right: 6px; }
+#m-finish[hidden] { display: none; }

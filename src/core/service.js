@@ -7,6 +7,8 @@
  * peers, invite, pair, close.  Event: changed.
  */
 import { join } from 'path'
+import { rm } from 'fs/promises'
+import { randomBytes } from 'crypto'
 import Hyperswarm from 'hyperswarm'
 import { createStore } from '../main/files.js'
 import { createHyper, peekKeys } from './hyper.js'
@@ -59,6 +61,9 @@ export function serveCore (stream, { bootstrap } = {}) {
   const rpc = createRpc(stream, {
     handlers: {
       hello: () => ({ runtime: typeof Bare !== 'undefined' ? 'bare' : 'node', version: 1 }),
+
+      /** A fresh diary key, from the runtime's real randomness. */
+      randomKey: () => randomBytes(32).toString('hex'),
 
       /** A fresh device's core keys, before it has the diary key. */
       peekKeys: ({ root, device }) => peekKeys(join(root, 'store'), device),
@@ -129,6 +134,16 @@ export function serveCore (stream, { bootstrap } = {}) {
       async addPeer ({ indexKey }) {
         await hyper.addPeer({ indexKey })
         await reconcile()
+      },
+
+      /**
+       * Forget this device's store so it can be recreated under another key
+       * (before `pair` on a device that already had a diary of its own). Entry
+       * files stay and are indexed again by the next `open`.
+       */
+      async reset ({ root: r }) {
+        await closeAll()
+        await rm(join(r, 'store'), { recursive: true, force: true })
       },
 
       async close () {

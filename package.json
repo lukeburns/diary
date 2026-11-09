@@ -12,7 +12,9 @@
   "license": "UNLICENSED",
   "devDependencies": {
     "bare": "^1.36.2",
+    "bare-pack": "^3.0.2",
     "electron": "^45.2.3",
+    "esbuild": "^0.28.2",
     "hyperdht": "^6.36.0"
   },
   "dependencies": {

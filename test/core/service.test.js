@@ -50,6 +50,17 @@ test('the service answers hello and runs a diary over RPC: open, write, list, re
   assert.equal(read.events.length, 1)
 
   await assert.rejects(client.call('nope'), /unknown method/)
+
+  const fresh = await client.call('randomKey')
+  assert.match(fresh, /^[0-9a-f]{64}$/)
+  assert.notEqual(fresh, await client.call('randomKey'))
+
+  // reset forgets the store; the entry file stays and is indexed again on the next open.
+  await client.call('reset', { root })
+  const { stat } = await import('node:fs/promises')
+  await assert.rejects(stat(join(root, 'store')), /ENOENT/)
+  await client.call('open', { root, device, key })
+  assert.equal((await client.call('list')).length, 1)
 })
 
 test('two services pair over RPC and each lists the other\'s entry', async (t) => {

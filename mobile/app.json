@@ -1,0 +1,37 @@
+{
+  "expo": {
+    "name": "diary",
+    "slug": "diary",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "scheme": "diary",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#fcfcfb"
+    },
+    "ios": {
+      "bundleIdentifier": "com.lukeburns.diary",
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "Paired devices find each other directly.",
+        "UIBackgroundModes": []
+      }
+    },
+    "android": {
+      "package": "com.lukeburns.diary",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#fcfcfb"
+      },
+      "edgeToEdgeEnabled": true
+    },
+    "plugins": [
+      ["expo-bare-kit", { "workers": ["core.js"] }],
+      "expo-secure-store"
+    ]
+  }
+}
