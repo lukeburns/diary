@@ -66,18 +66,37 @@ export default function App () {
     ;(async () => {
       try {
         const root = Paths.document.uri.replace(/^file:\/\//, '').replace(/\/$/, '') + '/diary'
-        const { ipc } = await core.start()
+        // One worker per app session: a fast refresh re-runs this effect, and a second
+        // worker would find the store locked by the first.
+        if (!globalThis.__diaryWorker) {
+          console.log('diary: starting worker')
+          const { ipc } = await core.start()
+          console.log('diary: worker started')
+          globalThis.__diaryWorker = { ipc, listeners: new Set() }
+          ipc.on('data', (d) => { for (const cb of globalThis.__diaryWorker.listeners) cb(b4a.toString(d)) })
+        }
+        const worker = globalThis.__diaryWorker
+        worker.listeners.clear()
+        // The IPC carries bytes; the RPC framing wants text in both directions.
         const rpc = createRpc(
-          { write: (s) => ipc.write(b4a.from(s)), on: (ev, cb) => ipc.on(ev, cb) },
+          {
+            write: (s) => worker.ipc.write(typeof s === 'string' ? b4a.from(s) : s),
+            on: (ev, cb) => { if (ev === 'data') worker.listeners.add(cb) }
+          },
           { onEvent: (event, data) => post({ event, data }) }
         )
         rpcRef.current = rpc
-        const hello = await rpc.call('hello')
+        const hello = await Promise.race([
+          rpc.call('hello'),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('the worker did not answer hello within 10s')), 10000))
+        ])
+        console.log('diary: hello', JSON.stringify(hello))
         const device = await loadOrCreate('diary.device', async () => ({ id: hex(Crypto.getRandomBytes(32)), label: 'phone' }))
         // The diary key comes from the worker's randomness, not the JS side's development fallback.
         const key = await loadOrCreate('diary.key', () => rpc.call('randomKey'))
         ctx.current = { root, device }
-        await rpc.call('open', { root, device, key })
+        const opened = await rpc.call('open', { root, device, key })
+        console.log('diary: opened', JSON.stringify(opened))
         if (!cancelled) setStatus(`ready (${hello.runtime})`)
       } catch (err) {
         if (!cancelled) setStatus('failed: ' + ((err && err.message) || String(err)))
@@ -90,14 +109,29 @@ export default function App () {
     })
 
     // diary://pair?invite=<text> joins another diary (and lets a test drive pairing).
+    // diary://dev?open=drawer toggles the drawer, for tests that cannot tap.
     const onUrl = ({ url }) => {
       const m = /invite=([^&]+)/.exec(url || '')
-      if (m && rpcRef.current) pairWith(decodeURIComponent(m[1])).catch((err) => setStatus('pair failed: ' + err.message))
+      if (m && rpcRef.current) {
+        console.log('diary: pairing from link')
+        pairWith(decodeURIComponent(m[1]))
+          .then(() => console.log('diary: paired'))
+          .catch((err) => { console.log('diary: pair failed ' + err.message); setStatus('pair failed: ' + err.message) })
+      }
+      if (/open=drawer/.test(url || '') && web.current) {
+        web.current.injectJavaScript("window.dispatchEvent(new KeyboardEvent('keydown', { key: '\\\\', metaKey: true, bubbles: true })); true;")
+      }
     }
     const linkSub = Linking.addEventListener('url', onUrl)
     Linking.getInitialURL().then((url) => { if (url) onUrl({ url }) }).catch(() => {})
 
-    return () => { cancelled = true; sub.remove(); linkSub.remove() }
+    return () => {
+      cancelled = true
+      sub.remove()
+      linkSub.remove()
+      // Release the store so the next start (a reload) can open it.
+      if (rpcRef.current) rpcRef.current.call('close').catch(() => {})
+    }
   }, [])
 
   const ready = status.startsWith('ready')

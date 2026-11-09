@@ -38,8 +38,18 @@ export function createRpc (stream, { handlers = {}, onEvent = () => {} } = {}) {
     }
   }
 
+  // Chunks may be strings, Node Buffers, or bare Uint8Arrays; all become UTF-8 text here.
+  const decode = (chunk) => {
+    if (typeof chunk === 'string') return chunk
+    if (typeof Buffer !== 'undefined' && Buffer.isBuffer(chunk)) return chunk.toString('utf8')
+    if (typeof TextDecoder !== 'undefined') return new TextDecoder().decode(chunk)
+    let s = ''
+    for (const b of chunk) s += String.fromCharCode(b)
+    return decodeURIComponent(escape(s))
+  }
+
   stream.on('data', (chunk) => {
-    buffer += chunk.toString()
+    buffer += decode(chunk)
     let nl
     while ((nl = buffer.indexOf('\n')) >= 0) {
       const line = buffer.slice(0, nl)
