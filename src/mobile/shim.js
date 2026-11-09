@@ -102,19 +102,34 @@
       if (e.target.closest('#main')) { e.preventDefault(); e.stopPropagation(); press('\\') }
     }, true)
 
-    // The swipe. From the left edge opens; leftward anywhere closes. The panel
-    // and the page follow the finger; on release they settle by distance or speed.
+    // The swipe. From the left edge opens; leftward anywhere closes. The panel and
+    // the page follow the finger; on release they settle by distance or speed.
+    // The page's own state changes only at release: re-rendering mid-drag would
+    // replace the element under the finger, and iOS then stops sending the touch.
     let touch = null
     const place = (offset) => {
       drawer.style.transform = `translateX(${offset - width()}px)`
       main.style.transform = `translateX(${offset}px)`
     }
-    const settle = (fn) => {
+    const settle = (mode, open) => {
       body.classList.remove('dragging')
-      fn()
+      if (mode === 'open') { if (open) press('\\'); else drawer.hidden = true }
+      else if (!open) press('\\')
       requestAnimationFrame(() => { drawer.style.transform = ''; main.style.transform = '' })
     }
+    const end = () => {
+      if (!touch) return
+      const was = touch
+      touch = null
+      if (!was.dragging) return
+      const w = width()
+      const dx = was.x - was.x0
+      const speed = dx / Math.max(1, Date.now() - was.t0) // px per ms, signed
+      const offset = was.mode === 'open' ? dx : w + dx
+      settle(was.mode, Math.abs(speed) > 0.3 ? speed > 0 : offset > w / 2)
+    }
     document.addEventListener('touchstart', (e) => {
+      if (touch && touch.dragging) end() // a drag whose touch never ended: settle it first
       if (e.touches.length !== 1) { touch = null; return }
       const t = e.touches[0]
       const open = !drawer.hidden
@@ -133,24 +148,12 @@
         touch.dragging = true
         body.classList.add('dragging')
         place(touch.mode === 'open' ? 0 : width())
-        if (touch.mode === 'open') press('\\') // the page opens it; the inline transform holds it at the finger
+        if (touch.mode === 'open') drawer.hidden = false // shown directly; the page learns of it at release
       }
       e.preventDefault()
       const w = width()
       place(Math.max(0, Math.min(w, touch.mode === 'open' ? dx : w + dx)))
     }, { passive: false })
-    const end = () => {
-      if (!touch) return
-      const was = touch
-      touch = null
-      if (!was.dragging) return
-      const w = width()
-      const dx = was.x - was.x0
-      const speed = dx / Math.max(1, Date.now() - was.t0) // px per ms, signed
-      const offset = was.mode === 'open' ? dx : w + dx
-      const open = Math.abs(speed) > 0.3 ? speed > 0 : offset > w / 2
-      settle(() => { if (open === drawer.hidden) press('\\') })
-    }
     document.addEventListener('touchend', end)
     document.addEventListener('touchcancel', end)
 
