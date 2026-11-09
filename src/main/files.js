@@ -2,12 +2,15 @@
  * Entries on disk. Files are canonical for entry content.
  *
  *   <root>/entries/<YYYY>/<started local ISO, ':' → '-'>_<id first 8>.ndjson
+ *   <root>/entries/<YYYY>/<same name>.txt          (final text, written at finish)
  *
  * Pure Node, no Electron: the main process wraps this behind IPC, tests use it
- * directly on a temp directory.
+ * directly on a temp directory. Every write goes through one promise chain, so
+ * appends to a file land in the order they were issued and never interleave
+ * with a finish or a seal.
  */
 import { randomBytes } from 'node:crypto'
-import { mkdir, appendFile, writeFile, readFile, readdir } from 'node:fs/promises'
+import { mkdir, appendFile, writeFile, readFile, readdir, truncate, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { encodeHeader, encodeEvent, encodeEnd, parseEntry, finalText, stats, firstWords } from '../trace/record.js'
 import { buildStill } from '../trace/still.js'
@@ -34,11 +37,21 @@ export function localIso (date, tz) {
 }
 
 const systemTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone
+const textPath = (path) => path.replace(/\.ndjson$/, '.txt')
 
-export function createStore (root) {
+export function createStore (root, { log = (msg) => console.error(msg) } = {}) {
   const entriesDir = join(root, 'entries')
-  const paths = new Map() // id → path
+  const paths = new Map()     // id → path
+  const finished = new Set()  // ids known to be sealed
   let openEntryId = null
+  let chain = Promise.resolve()
+
+  /** Run one write at a time, in the order requested. */
+  function serial (fn) {
+    const run = chain.then(fn, fn)
+    chain = run.catch(() => {})
+    return run
+  }
 
   async function scanFiles () {
     let years = []
@@ -54,34 +67,55 @@ export function createStore (root) {
 
   async function readParsed (path) {
     const text = await readFile(path, 'utf8')
-    const parsed = parseEntry(text)
-    if (parsed.header?.id) paths.set(parsed.header.id, path)
+    let parsed
+    try {
+      parsed = parseEntry(text)
+    } catch (err) {
+      throw new Error(`${path}: ${err.message}`)
+    }
+    if (parsed.header?.id) {
+      paths.set(parsed.header.id, path)
+      if (parsed.ended) finished.add(parsed.header.id)
+    }
     return { text, parsed }
   }
 
   async function pathFor (id) {
     if (paths.has(id)) return paths.get(id)
     for (const p of await scanFiles()) {
-      const { parsed } = await readParsed(p)
-      if (parsed.header?.id === id) return p
+      try {
+        const { parsed } = await readParsed(p)
+        if (parsed.header?.id === id) return p
+      } catch (err) {
+        log(err.message)
+      }
     }
     throw new Error(`no entry ${id}`)
   }
 
-  /** Drop a half-written final line so the file is clean NDJSON again. */
+  /** Cut a half-written final line off the end; the rest of the file is untouched. */
   async function repair (path, text) {
     if (text.endsWith('\n')) return text
     const clean = text.slice(0, text.lastIndexOf('\n') + 1)
-    await writeFile(path, clean)
+    await truncate(path, Buffer.byteLength(clean, 'utf8'))
     return clean
   }
 
-  async function seal (path, text, parsed) {
+  /** Seal in place, or remove a file that never received an event. Returns 'sealed' | 'removed' | false. */
+  async function sealFile (path, text, parsed, t) {
     if (parsed.ended) return false
+    const id = parsed.header?.id
+    if (!parsed.events.length) {
+      await unlink(path).catch(() => {})
+      if (id) paths.delete(id)
+      return 'removed'
+    }
     if (parsed.truncated) await repair(path, text)
-    const last = parsed.events.length ? parsed.events[parsed.events.length - 1].t : 0
-    await appendFile(path, encodeEnd(last) + '\n')
-    return true
+    const endT = typeof t === 'number' ? t : parsed.events[parsed.events.length - 1].t
+    await appendFile(path, encodeEnd(endT) + '\n')
+    await writeFile(textPath(path), finalText(parsed.events) + '\n')
+    if (id) finished.add(id)
+    return 'sealed'
   }
 
   function row (path, parsed) {
@@ -102,39 +136,48 @@ export function createStore (root) {
   return {
     get openEntryId () { return openEntryId },
 
-    async createEntry ({ device, started = new Date(), tz = systemTz() } = {}) {
-      const id = randomBytes(32).toString('hex')
-      const startedIso = localIso(started, tz)
-      const dir = join(entriesDir, startedIso.slice(0, 4))
-      await mkdir(dir, { recursive: true })
-      const path = join(dir, `${startedIso.replace(/:/g, '-')}_${id.slice(0, 8)}.ndjson`)
-      await writeFile(path, encodeHeader({ id, device, started: startedIso, tz }) + '\n', { flag: 'wx' })
-      paths.set(id, path)
-      openEntryId = id
-      return { id, started: startedIso, tz, path }
+    createEntry ({ device, started = new Date(), tz = systemTz() } = {}) {
+      return serial(async () => {
+        const id = randomBytes(32).toString('hex')
+        const startedIso = localIso(started, tz)
+        const dir = join(entriesDir, startedIso.slice(0, 4))
+        await mkdir(dir, { recursive: true })
+        const path = join(dir, `${startedIso.replace(/:/g, '-')}_${id.slice(0, 8)}.ndjson`)
+        await writeFile(path, encodeHeader({ id, device, started: startedIso, tz }) + '\n', { flag: 'wx' })
+        paths.set(id, path)
+        openEntryId = id
+        return { id, started: startedIso, tz, path }
+      })
     },
 
-    async appendEvents (id, events) {
-      if (!events.length) return
-      const path = await pathFor(id)
-      await appendFile(path, events.map(encodeEvent).join('\n') + '\n')
+    appendEvents (id, events) {
+      return serial(async () => {
+        if (!events.length) return
+        if (finished.has(id)) throw new Error(`entry ${id.slice(0, 8)} is finished`)
+        const path = await pathFor(id)
+        if (finished.has(id)) throw new Error(`entry ${id.slice(0, 8)} is finished`)
+        await appendFile(path, events.map(encodeEvent).join('\n') + '\n')
+      })
     },
 
-    async finishEntry (id, t) {
-      const path = await pathFor(id)
-      const { text, parsed } = await readParsed(path)
-      if (!parsed.ended) {
-        if (parsed.truncated) await repair(path, text)
-        await appendFile(path, encodeEnd(t) + '\n')
-      }
-      if (openEntryId === id) openEntryId = null
+    finishEntry (id, t) {
+      return serial(async () => {
+        const path = await pathFor(id)
+        const { text, parsed } = await readParsed(path)
+        await sealFile(path, text, parsed, t)
+        if (openEntryId === id) openEntryId = null
+      })
     },
 
     async listEntries () {
       const rows = []
       for (const p of await scanFiles()) {
-        const { parsed } = await readParsed(p)
-        if (parsed.header?.id) rows.push(row(p, parsed))
+        try {
+          const { parsed } = await readParsed(p)
+          if (parsed.header?.id) rows.push(row(p, parsed))
+        } catch (err) {
+          log(err.message)
+        }
       }
       rows.sort((a, b) => Date.parse(b.started) - Date.parse(a.started))
       return rows
@@ -145,13 +188,19 @@ export function createStore (root) {
       return parsed
     },
 
-    async sealUnsealed () {
-      const sealed = []
-      for (const p of await scanFiles()) {
-        const { text, parsed } = await readParsed(p)
-        if (await seal(p, text, parsed)) sealed.push(parsed.header?.id)
-      }
-      return sealed
+    sealUnsealed () {
+      return serial(async () => {
+        const sealed = []
+        for (const p of await scanFiles()) {
+          try {
+            const { text, parsed } = await readParsed(p)
+            if (await sealFile(p, text, parsed) === 'sealed') sealed.push(parsed.header?.id)
+          } catch (err) {
+            log(err.message)
+          }
+        }
+        return sealed
+      })
     }
   }
 }

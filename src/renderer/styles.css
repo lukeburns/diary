@@ -101,6 +101,7 @@ body {
   margin-bottom: 1.65em;
 }
 .dateline .now { color: var(--now); }
+.dateline .unsaved { color: var(--now); }
 .dateline .clock { color: var(--now); margin-left: 0.75em; font-variant-numeric: tabular-nums; }
 .dateline .ordinal { color: var(--quiet); }
 .beside { font: 12px/1.65 var(--sans); color: var(--date); margin: -1.2em 0 1.65em; }

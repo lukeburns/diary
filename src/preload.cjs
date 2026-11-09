@@ -11,5 +11,5 @@ contextBridge.exposeInMainWorld('diary', {
   devFlags: () => ipcRenderer.invoke('diary:dev'),
   onFlushRequest: (cb) => { ipcRenderer.on('diary:flush', () => cb()) },
   flushed: () => ipcRenderer.send('diary:flushed'),
-  onFinished: (cb) => { ipcRenderer.on('diary:finished', (_e, id) => cb(id)) }
+  onFinishRequest: (cb) => { ipcRenderer.on('diary:finish-request', () => cb()) }
 })

@@ -1,15 +1,18 @@
 /**
  * The writing tab: a blank page that becomes an entry at the first keystroke.
  *
- * The lab surface records; this file owns the entry's lifetime: create on the
- * first input, flush frames every second and on every presence change, finish
- * on request, then clear. Nothing here renders the shape; the shape is for return.
+ * The lab surface records; this file owns the entry's lifetime: create the
+ * entry when the first frame exists, flush every second and on every presence
+ * change, finish on request, then clear. Nothing here renders the shape; the
+ * shape is for return.
  */
 import { createSurface } from '../../trace/surface.js'
 import { createRecorder } from '../../trace/recorder.js'
+import { createOutbox } from '../outbox.js'
 import { formatDate, formatDay } from '../dates.js'
 
 const FLUSH_MS = 1000
+const FIRST_FRAME_POLL_MS = 40
 
 export function createWriting (api, hooks) {
   const el = document.createElement('div')
@@ -27,88 +30,119 @@ export function createWriting (api, hooks) {
   const surface = createSurface(host, { placeholder: '' })
   const textarea = surface.element
 
-  let entry = null       // { id, started, tz } while open
+  let entry = null       // { id, started, tz } once the store has it
   let startedMs = 0
   let recorder = null
-  let sent = 0           // frames already written
-  let extra = []         // presence events waiting for the next flush
+  let outbox = null
   let timer = null
-  let starting = null    // promise while createEntry is in flight
+  let creating = null    // promise while createEntry is in flight
+  let flushing = null    // promise while a flush is in flight
+  let unsaved = false    // the last write failed; shown on the date line
 
   function tz () { return Intl.DateTimeFormat().resolvedOptions().timeZone }
 
   function renderDate () {
-    const nowIso = new Date().toISOString()
     if (entry) {
-      dateEl.textContent = formatDate(entry.started, entry.tz)
-      dateEl.className = 'now'
+      dateEl.textContent = formatDate(entry.started, entry.tz) + (unsaved ? '   not saved' : '')
+      dateEl.className = unsaved ? 'unsaved' : 'now'
     } else {
-      dateEl.textContent = formatDay(nowIso, tz())
+      dateEl.textContent = formatDay(new Date().toISOString(), tz())
       dateEl.className = ''
     }
     ordinalEl.textContent = hooks.nextOrdinal ? String(hooks.nextOrdinal()) : ''
   }
 
-  async function start () {
-    if (entry || starting) return starting
+  /** The recorder starts before the DOM changes; the entry exists once something moved. */
+  function armRecorder () {
+    if (recorder) return
     startedMs = Date.now()
     recorder = createRecorder({ surface, now: () => Date.now() })
     recorder.start()
-    starting = api.createEntry({ startedMs }).then((created) => {
-      entry = created
-      startedMs = Date.parse(created.started)
-      sent = 0
-      extra = []
-      for (const id of hooks.openTabIds()) queuePresence('open', id)
-      timer = setInterval(() => { flush().catch(console.error) }, FLUSH_MS)
-      starting = null
-      renderDate()
-      hooks.onStart(entry)
-    })
-    return starting
+    outbox = createOutbox(() => recorder ? recorder.session().events : [])
+    const poll = setInterval(() => {
+      if (!recorder) { clearInterval(poll); return }
+      if (recorder.length > 0) { clearInterval(poll); create().catch(console.error) }
+    }, FIRST_FRAME_POLL_MS)
   }
 
-  function queuePresence (kind, id) {
-    extra.push({ t: Math.max(0, Date.now() - startedMs), p: { [kind]: id } })
+  async function create () {
+    if (entry || creating) return creating
+    creating = api.createEntry({ startedMs })
+      .then((created) => {
+        entry = created
+        startedMs = Date.parse(created.started)
+        for (const id of hooks.openTabIds()) outbox.queue({ t: Math.max(0, Date.now() - startedMs), p: { open: id } })
+        timer = setInterval(() => { flush().catch(console.error) }, FLUSH_MS)
+        renderDate()
+        hooks.onStart(entry)
+      })
+      .catch((err) => {
+        // Nothing on disk yet; the recorder keeps every frame. Try again on the next tick.
+        console.error(err)
+        unsaved = true
+        renderDate()
+        setTimeout(() => { creating = null; if (recorder && recorder.length) create().catch(console.error) }, FLUSH_MS)
+        throw err
+      })
+    return creating
   }
 
-  async function flush () {
-    if (!entry || !recorder) return
-    const all = recorder.session().events
-    const fresh = all.slice(sent)
-    sent = all.length
-    const batch = fresh.concat(extra).sort((a, b) => a.t - b.t)
-    extra = []
-    if (batch.length) await api.appendEvents(entry.id, batch)
+  function flush () {
+    if (!entry || !outbox) return Promise.resolve()
+    if (flushing) return flushing
+    const batch = outbox.take()
+    if (!batch.length) return Promise.resolve()
+    flushing = api.appendEvents(entry.id, batch)
+      .then(() => { if (unsaved) { unsaved = false; renderDate() } })
+      .catch((err) => {
+        console.error(err)
+        outbox.fail(batch)
+        unsaved = true
+        renderDate()
+      })
+      .finally(() => { flushing = null })
+    return flushing
+  }
+
+  function reset () {
+    clearInterval(timer)
+    timer = null
+    if (recorder) recorder.stop()
+    entry = null
+    recorder = null
+    outbox = null
+    creating = null
+    unsaved = false
+    surface.clear()
+    renderDate()
   }
 
   async function finish () {
-    if (starting) await starting
-    if (!entry) return null
+    if (!recorder) return null
+    if (creating) { try { await creating } catch { return null } }
+    if (!entry) { reset(); return null } // nothing ever moved: no entry was created
     clearInterval(timer)
     timer = null
-    recorder.stop()
+    recorder.stop()               // one last sample
     const t = Date.now() - startedMs
     await flush()
+    if (outbox.pending) await flush() // a failed batch gets one more try before sealing
     const id = entry.id
     await api.finishEntry(id, t)
-    entry = null
-    recorder = null
-    sent = 0
-    extra = []
-    surface.clear()
-    renderDate()
+    reset()
     hooks.onFinish(id)
     return id
   }
 
   // beforeinput fires before the DOM changes, for typing and for a mouse paste alike,
   // so frame zero is always the blank page.
-  textarea.addEventListener('beforeinput', () => { start().catch(console.error) })
+  textarea.addEventListener('beforeinput', armRecorder)
 
   api.onFlushRequest(async () => {
     try { await flush() } finally { api.flushed() }
   })
+
+  api.onFinishRequest(() => { finish().catch(console.error) })
 
   renderDate()
 
@@ -120,21 +154,9 @@ export function createWriting (api, hooks) {
     renderDate,
     presence (kind, id) {
       if (!entry) return
-      queuePresence(kind, id)
+      outbox.queue({ t: Math.max(0, Date.now() - startedMs), p: { [kind]: id } })
       flush().catch(console.error)
     },
-    finish,
-    /** The main process finished the entry (day rollover); drop local state. */
-    externallyFinished () {
-      clearInterval(timer)
-      timer = null
-      if (recorder) recorder.stop()
-      entry = null
-      recorder = null
-      sent = 0
-      extra = []
-      surface.clear()
-      renderDate()
-    }
+    finish
   }
 }

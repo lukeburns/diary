@@ -10,13 +10,14 @@ const here = dirname(fileURLToPath(import.meta.url))
 if (process.env.DIARY_USER_DATA) app.setPath('userData', process.env.DIARY_USER_DATA)
 
 const IDLE_BEFORE_ROLLOVER_FINISH_MS = 60 * 60 * 1000
-const FLUSH_WAIT_MS = 400
+const RENDERER_FINISH_WAIT_MS = 1500
 
 let store
 let device
 let win
 let open = null // { id, startedMs } while an entry is being written
 let lastEventAt = 0
+let closing = false
 let quitting = false
 
 function todayTitle (date = new Date()) {
@@ -31,22 +32,26 @@ function localDateKey (ms) {
   return new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms))
 }
 
-async function finishOpen () {
-  if (!open) return
-  const { id, startedMs } = open
-  open = null
-  await store.finishEntry(id, Date.now() - startedMs)
-  return id
-}
-
-/** Ask the renderer to send any batched events, then wait briefly for its reply. */
-function flushRenderer () {
-  if (!win || win.isDestroyed()) return Promise.resolve()
-  return new Promise((resolve) => {
-    const done = () => { ipcMain.removeListener('diary:flushed', done); resolve() }
-    ipcMain.once('diary:flushed', done)
-    win.webContents.send('diary:flush')
-    setTimeout(done, FLUSH_WAIT_MS)
+/**
+ * Finish the open entry. The renderer owns the recorder, so ask it first: it
+ * stops sampling, writes what it still holds, and calls diary:finish. If it is
+ * gone or slow, seal here with what reached the disk.
+ */
+function finishOpen () {
+  if (!open) return Promise.resolve()
+  const rendererAlive = win && !win.isDestroyed() && !win.webContents.isDestroyed()
+  const asked = rendererAlive
+    ? new Promise((resolve) => {
+      const check = setInterval(() => { if (!open) { clearInterval(check); resolve() } }, 25)
+      setTimeout(() => { clearInterval(check); resolve() }, RENDERER_FINISH_WAIT_MS)
+      win.webContents.send('diary:finish-request')
+    })
+    : Promise.resolve()
+  return asked.then(async () => {
+    if (!open) return
+    const { id, startedMs } = open
+    open = null
+    await store.finishEntry(id, Date.now() - startedMs)
   })
 }
 
@@ -93,7 +98,36 @@ function createWindow () {
     }
   })
   win.on('page-title-updated', (e) => e.preventDefault())
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('will-navigate', (e) => e.preventDefault())
+
+  // The red button: finish the open entry with the renderer still alive, then close.
+  win.on('close', (e) => {
+    if (closing || !open) return
+    e.preventDefault()
+    closing = true
+    finishOpen().catch(() => {}).finally(() => { if (win && !win.isDestroyed()) win.destroy() })
+  })
+  win.on('closed', () => { win = null })
+
   win.loadFile(join(here, '..', 'renderer', 'index.html'))
+
+  // Dev hook: type a few words into the page, then press the red button before the
+  // one-second flush would have run. The file must still hold the words and an end line.
+  if (process.env.DIARY_TYPE_AND_CLOSE) {
+    win.webContents.once('did-finish-load', () => {
+      setTimeout(async () => {
+        await win.webContents.executeJavaScript(`(() => {
+          const ta = document.querySelector('.writing-host textarea')
+          ta.focus()
+          ta.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, inputType: 'insertText', data: 'h' }))
+          ta.value = ${JSON.stringify(process.env.DIARY_TYPE_AND_CLOSE)}
+          ta.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }))
+        })()`)
+        setTimeout(() => win.close(), 300)
+      }, 1200)
+    })
+  }
 
   if (process.env.DIARY_SCREENSHOT) {
     win.webContents.once('did-finish-load', () => {
@@ -109,18 +143,6 @@ function createWindow () {
   }
 }
 
-// A new calendar day plus an hour of silence finishes the open entry (spec §6.6).
-function watchRollover () {
-  setInterval(async () => {
-    if (!open) return
-    if (localDateKey(Date.now()) === localDateKey(open.startedMs)) return
-    if (Date.now() - lastEventAt < IDLE_BEFORE_ROLLOVER_FINISH_MS) return
-    await flushRenderer()
-    const id = await finishOpen()
-    if (win && !win.isDestroyed()) win.webContents.send('diary:finished', id)
-  }, 60 * 1000)
-}
-
 // No "Close Window" item, so ⌘W reaches the page and closes a tab instead.
 function installMenu () {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
@@ -131,28 +153,36 @@ function installMenu () {
   ]))
 }
 
+// A new calendar day plus an hour of silence finishes the open entry (spec §6.6).
+function watchRollover () {
+  setInterval(() => {
+    if (!open) return
+    if (localDateKey(Date.now()) === localDateKey(open.startedMs)) return
+    if (Date.now() - lastEventAt < IDLE_BEFORE_ROLLOVER_FINISH_MS) return
+    finishOpen().catch(console.error)
+    if (win && !win.isDestroyed()) win.setTitle(todayTitle())
+  }, 60 * 1000)
+}
+
 app.whenReady().then(async () => {
   installMenu()
   const userData = app.getPath('userData')
   device = await getDeviceId(userData)
   store = createStore(userData)
-  await store.sealUnsealed()
   registerIpc()
   createWindow()
   watchRollover()
+  // Sealing crashed files is housekeeping; it must never keep the window from opening.
+  store.sealUnsealed().catch((err) => console.error('sealUnsealed failed:', err))
 })
 
-// Electron does not signal background work on exit, so finish the open entry
-// before letting quit proceed. Always app.quit(), never app.exit().
+// Finish the open entry before letting quit proceed. Always app.quit(), never app.exit().
 app.on('before-quit', (e) => {
   if (quitting) return
   quitting = true
-  if (!open && !win) return
+  if (!open) return
   e.preventDefault()
-  flushRenderer()
-    .then(finishOpen)
-    .catch(() => {})
-    .finally(() => app.quit())
+  finishOpen().catch(() => {}).finally(() => app.quit())
 })
 
 app.on('window-all-closed', () => app.quit())

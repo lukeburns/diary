@@ -197,12 +197,6 @@ window.addEventListener('keydown', (e) => {
   if (handled) e.preventDefault()
 })
 
-api.onFinished((id) => {
-  writing.externallyFinished()
-  state.cache.delete(id)
-  refresh().catch(console.error)
-})
-
 async function init () {
   await refresh()
   const flags = await api.devFlags()

@@ -101,6 +101,75 @@ test('sealUnsealed seals files without an end line at their last event, once', a
   assert.equal(row.status, 'finished')
 })
 
+test('appending to a finished entry is refused', async () => {
+  const { store } = await fresh()
+  const e = await store.createEntry({ device: 'd', tz: TZ })
+  await store.appendEvents(e.id, [frame(0, 0, 0, 'a', 1)])
+  await store.finishEntry(e.id, 10)
+  await assert.rejects(store.appendEvents(e.id, [frame(20, 1, 0, 'b', 2)]), /finished/)
+  const read = await store.readEntry(e.id)
+  assert.equal(read.events.length, 1)
+})
+
+test('appends issued without awaiting land in order', async () => {
+  const { store } = await fresh()
+  const e = await store.createEntry({ device: 'd', tz: TZ })
+  const batches = []
+  for (let i = 0; i < 60; i++) batches.push(store.appendEvents(e.id, [frame(i * 10, i, 0, String.fromCharCode(97 + (i % 26)), i + 1)]))
+  await Promise.all(batches)
+  const read = await store.readEntry(e.id)
+  assert.deepEqual(read.events.map((ev) => ev.t), Array.from({ length: 60 }, (_, i) => i * 10))
+})
+
+test('finishing writes the final text beside the entry', async () => {
+  const { store } = await fresh()
+  const e = await store.createEntry({ device: 'd', tz: TZ })
+  await store.appendEvents(e.id, [frame(0, 0, 0, 'hi', 2)])
+  await store.finishEntry(e.id, 5)
+  const txt = await readFile(e.path.replace(/\.ndjson$/, '.txt'), 'utf8')
+  assert.equal(txt, 'hi\n')
+})
+
+test('an entry with no events is removed at finish instead of sealed', async () => {
+  const { store } = await fresh()
+  const e = await store.createEntry({ device: 'd', tz: TZ })
+  await store.finishEntry(e.id, 3)
+  await assert.rejects(readFile(e.path), /ENOENT/)
+  assert.deepEqual(await store.listEntries(), [])
+})
+
+test('a header-only file is removed by sealUnsealed, not sealed', async () => {
+  const { root, store } = await fresh()
+  const header = { id: 'c'.repeat(64), device: 'd', started: '2026-11-08T11:09:36.000-08:00', tz: TZ }
+  const path = await rawFile(root, '2026-11-08T11-09-36.000-08-00_cccccccc.ndjson', [encodeHeader(header)])
+  assert.deepEqual(await store.sealUnsealed(), [])
+  await assert.rejects(readFile(path), /ENOENT/)
+})
+
+test('one unparsable file is skipped, the rest still list and seal', async () => {
+  const { root, store } = await fresh()
+  const good = { id: 'a'.repeat(64), device: 'd', started: '2026-11-08T11:09:36.000-08:00', tz: TZ }
+  await rawFile(root, '2026-11-08T11-09-36.000-08-00_aaaaaaaa.ndjson', [encodeHeader(good), encodeEvent(frame(0, 0, 0, 'ok', 2))])
+  await rawFile(root, '2026-11-08T12-00-00.000-08-00_bbbbbbbb.ndjson', ['{"v":1,"id":"' + 'b'.repeat(64) + '","started":"2026-11-08T12:00:00.000-08:00","tz":"' + TZ + '"}', 'this line is not json', encodeEvent(frame(0, 0, 0, 'x', 1))])
+  assert.deepEqual(await store.sealUnsealed(), [good.id])
+  const list = await store.listEntries()
+  assert.deepEqual(list.map((r) => r.id), [good.id])
+  assert.equal(list[0].status, 'finished')
+})
+
+test('finishEntry on a truncated file repairs by truncation and seals cleanly', async () => {
+  const { root, store } = await fresh()
+  const header = { id: 'd'.repeat(64), device: 'd', started: '2026-11-08T11:09:36.000-08:00', tz: TZ }
+  const path = await rawFile(root, '2026-11-08T11-09-36.000-08-00_dddddddd.ndjson', [encodeHeader(header), encodeEvent(frame(0, 0, 0, 'hé', 2))])
+  await writeFile(path, '{"t":500,"d":[2,0', { flag: 'a' })
+  await store.finishEntry(header.id, 600)
+  const read = await store.readEntry(header.id)
+  assert.equal(read.truncated, false)
+  assert.equal(read.ended, true)
+  assert.equal(read.endT, 600)
+  assert.equal(read.events.length, 1)
+})
+
 test('a truncated last line is sealed at the last complete event', async () => {
   const { root, store } = await fresh()
   const header = { id: 'e'.repeat(64), device: 'd', started: '2026-11-08T11:09:36.000-08:00', tz: TZ }
