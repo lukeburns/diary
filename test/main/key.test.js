@@ -26,6 +26,29 @@ test('first run creates store.key and returns 32 bytes; later runs return the sa
   assert.ok(second.equals(first))
 })
 
+test('uses the async safeStorage calls when the runtime offers them', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'diary-key-'))
+  const calls = []
+  let reEncrypt = false
+  const ss = {
+    isAsyncEncryptionAvailable: async () => { calls.push('avail'); return true },
+    encryptStringAsync: async (s) => { calls.push('enc'); return Buffer.from('a:' + Buffer.from(s).toString('base64')) },
+    // Electron's async decrypt resolves to an object, not a string.
+    decryptStringAsync: async (b) => { calls.push('dec'); return { shouldReEncrypt: reEncrypt, result: Buffer.from(b.toString().slice(2), 'base64').toString() } },
+    isEncryptionAvailable: () => { throw new Error('sync call used') },
+    encryptString: () => { throw new Error('sync call used') },
+    decryptString: () => { throw new Error('sync call used') }
+  }
+  const first = await loadOrCreateKey(dir, ss)
+  const second = await loadOrCreateKey(dir, ss)
+  assert.ok(second.equals(first))
+  assert.deepEqual(calls, ['avail', 'enc', 'avail', 'dec'])
+  reEncrypt = true
+  const third = await loadOrCreateKey(dir, ss)
+  assert.ok(third.equals(first))
+  assert.deepEqual(calls.slice(4), ['avail', 'dec', 'enc'], 'a key the OS wants re-wrapped is rewritten once')
+})
+
 test('refuses to run without an encryption backend', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'diary-key-'))
   await assert.rejects(loadOrCreateKey(dir, fakeSafeStorage(false)), /encryption/i)

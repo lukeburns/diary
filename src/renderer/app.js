@@ -221,6 +221,8 @@ window.addEventListener('keydown', (e) => {
 })
 
 async function init () {
+  // The page first: the writing tab must be there before any storage work finishes.
+  render()
   await refresh()
   const flags = await api.devFlags()
   if (flags.openPast) {

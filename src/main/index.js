@@ -6,6 +6,7 @@ import { createStore } from './files.js'
 import { getDeviceId } from './device.js'
 import { createHyper } from './hyper.js'
 import { loadOrCreateKey } from './key.js'
+import { encodeHeader, encodeEvent, encodeEnd } from '../trace/record.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 
@@ -92,16 +93,19 @@ function registerIpc () {
     const entry = await store.createEntry({ device: device.id, started })
     open = { id: entry.id, startedMs: Date.parse(entry.started) }
     lastEventAt = Date.now()
-    reconcile()
+    // Mirror the new entry into the journal; the file is canonical, so a failure here only costs liveness.
+    if (hyper) hyper.begin(entry, encodeHeader({ id: entry.id, device: device.id, started: entry.started, tz: entry.tz }) + '\n', store.root).catch((err) => console.error('journal begin failed:', err))
     return entry
   })
   ipcMain.handle('diary:append', async (_e, id, events) => {
     await store.appendEvents(id, events)
     lastEventAt = Date.now()
+    if (hyper && events.length) hyper.appendBatch(id, events.map(encodeEvent).join('\n') + '\n').catch((err) => console.error('journal append failed:', err))
   })
   ipcMain.handle('diary:finish', async (_e, id, t) => {
     if (open && open.id === id) open = null
     await store.finishEntry(id, t)
+    if (hyper) await hyper.end(id, encodeEnd(t) + '\n', store).catch((err) => console.error('journal end failed:', err))
     await reconcile()
   })
   ipcMain.handle('diary:device', () => device)
@@ -148,14 +152,26 @@ function createWindow () {
   if (process.env.DIARY_TYPE_AND_CLOSE) {
     win.webContents.once('did-finish-load', () => {
       setTimeout(async () => {
-        await win.webContents.executeJavaScript(`(() => {
-          const ta = document.querySelector('.writing-host textarea')
+        const typed = await win.webContents.executeJavaScript(`(async () => {
+          const until = Date.now() + 5000
+          let ta = null
+          while (!ta && Date.now() < until) {
+            ta = document.querySelector('.writing-host textarea')
+            if (!ta) await new Promise((r) => setTimeout(r, 25))
+          }
+          if (!ta) return 'no textarea on the page'
           ta.focus()
           ta.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, inputType: 'insertText', data: 'h' }))
           ta.value = ${JSON.stringify(process.env.DIARY_TYPE_AND_CLOSE)}
           ta.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }))
+          return 'typed'
         })()`)
-        setTimeout(() => win.close(), 300)
+        // Wait for the entry to exist (the recorder samples on animation frames, which an
+        // unfocused window throttles), then close before the one-second flush would run.
+        const until = Date.now() + 5000
+        while (!open && Date.now() < until) await new Promise((r) => setTimeout(r, 25))
+        console.log('TYPE_AND_CLOSE ' + typed + (open ? ', entry open' : ', no entry opened within 5s'))
+        setTimeout(() => win.close(), 150)
       }, 1200)
     })
   }
@@ -217,9 +233,13 @@ app.whenReady().then(async () => {
   // Housekeeping runs behind the window, never in front of it: seal crashed files,
   // open the store, bring the index up to date. Lists wait for it; the page does not.
   settling = (async () => {
+    const t0 = Date.now()
     await store.sealUnsealed().catch((err) => console.error('sealUnsealed failed:', err))
+    const t1 = Date.now()
     await openHyper(userData)
+    const t2 = Date.now()
     await reconcile()
+    console.log(`housekeeping: seal ${t1 - t0}ms, store ${t2 - t1}ms, reconcile ${Date.now() - t2}ms`)
   })()
 })
 

@@ -149,6 +149,9 @@ export function createStore (root, { log = (msg) => console.error(msg) } = {}) {
       return parsed
     },
 
+    /** The file behind an id. */
+    pathOf: pathFor,
+
     createEntry ({ device, started = new Date(), tz = systemTz() } = {}) {
       return serial(async () => {
         const id = randomBytes(32).toString('hex')
