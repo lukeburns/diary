@@ -30,10 +30,18 @@ A finished entry shows its shape: the final text at full ink, everything cut kep
 
 An entry also finishes when the app quits, or when the day has changed and nothing has been typed for an hour.
 
+## Two devices
+
+The foot of the drawer (⌘\) has two quiet acts. "invite a device" shows a single-use invite, good for ten minutes, for one other device. "join another diary" takes an invite pasted in. Joining recreates this device's store under the shared diary key; its own entry files stay and are indexed again under that key.
+
+Paired devices find each other over the Hyperswarm DHT on a topic derived from the diary key, and replicate each other's index and journal whole, so each holds the entire diary. There is no server. Entries from another device list with its name; an entry still being written there opens and re-reads itself each second. Both devices must be awake to sync; an always-on blind peer is the next step.
+
 ## Development
 
     npm test
 
-`test/fixtures/make-fixtures.mjs <dir>` writes two sample entries into an isolated data directory. The app honours `DIARY_USER_DATA=<dir>` to use it, `DIARY_SCREENSHOT=<png>` to capture the window and quit, `DIARY_OPEN_PAST=1` to open the newest entry with the drawer, and `DIARY_REPLAY=1` to start it replaying.
+`test/fixtures/make-fixtures.mjs <dir>` writes two sample entries into an isolated data directory. The app honours `DIARY_USER_DATA=<dir>` to use it, `DIARY_SCREENSHOT=<png>` to capture the window and quit, `DIARY_OPEN_PAST=1` to open the newest entry with the drawer, `DIARY_REPLAY=1` to start it replaying, `DIARY_TYPE_AND_CLOSE=<text>` to type and press the red button, and `DIARY_DEBUG=1` to log timings. Dev runs render offscreen and never take focus.
+
+Two instances on one machine: `node tools/testnet.mjs` prints a local DHT bootstrap list; pass it as `DIARY_BOOTSTRAP` to both. `DIARY_INVITE_OUT=<file>` makes an instance write an invite; `DIARY_PAIR_WITH=<file>` makes a fresh one join with it. `node tools/pair-probe.mjs <file> '<bootstrap>'` pairs a throwaway Node device with a running instance and reads its newest entry.
 
 Design: `docs/superpowers/specs/2026-11-08-diary-lab-design.md`. Plan: `docs/superpowers/plans/2026-11-08-diary-v1.md`.
