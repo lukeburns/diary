@@ -79,6 +79,22 @@
     new MutationObserver(mirror).observe(drawer, { attributes: true, attributeFilter: ['hidden'] })
     mirror()
 
+    // iOS keeps the page the same height under the keyboard, so the drawer's foot
+    // (invite, join) would sit beneath the keys. Fit the drawer to what is visible.
+    if (window.visualViewport) {
+      const bodyEl = document.getElementById('body')
+      let lastHeight = ''
+      const fit = () => {
+        const vv = window.visualViewport
+        const rect = bodyEl.getBoundingClientRect()
+        const visible = vv.offsetTop + vv.height - rect.top
+        const height = visible < rect.height - 1 ? Math.max(120, Math.round(visible)) + 'px' : ''
+        if (height !== lastHeight) { lastHeight = height; drawer.style.height = height }
+      }
+      window.visualViewport.addEventListener('resize', fit)
+      window.visualViewport.addEventListener('scroll', fit)
+    }
+
     // Choosing an entry or a tab closes the drawer; so does a tap on the page beside it.
     document.addEventListener('click', (e) => {
       if (drawer.hidden) return

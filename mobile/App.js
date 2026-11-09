@@ -49,6 +49,7 @@ export default function App () {
   async function handlePageMessage (raw) {
     let msg
     try { msg = JSON.parse(raw) } catch { return }
+    if (msg.event === 'log') { console.log('diary: page ' + JSON.stringify(msg.data)); return }
     if (msg.event) return // flushed etc.: nothing to do on this side yet
     const rpc = rpcRef.current
     try {
