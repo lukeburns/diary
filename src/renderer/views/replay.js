@@ -11,7 +11,7 @@ import { frames } from '../../trace/record.js'
 import { formatDate, formatClock } from '../dates.js'
 import { createScrubber, stepWatch, STEP_MS } from '../scrubber.js'
 
-export function mountReplay (container, entry, { ordinal }) {
+export function mountReplay (container, entry, { ordinal, startFrac = 0, autoplay = true }) {
   const header = entry.header || {}
   container.replaceChildren()
 
@@ -56,7 +56,8 @@ export function mountReplay (container, entry, { ordinal }) {
       scrubber.update(f.watchTotal ? f.watch / f.watchTotal : 0)
     }
   })
-  player.play()
+  if (startFrac > 0) player.seek(startFrac * player.timeline.watchTotal)
+  if (autoplay) player.play()
 
   return {
     toggle: () => player.toggle(),

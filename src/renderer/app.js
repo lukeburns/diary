@@ -78,7 +78,7 @@ function closeTab (i) {
   render()
 }
 
-/** dir -1 is the previous (older) entry, +1 the next (newer). */
+/** dir -1 is the previous (older) entry, +1 the next (newer). ⌘] goes back in time, ⌘[ forward. */
 function stepEntry (dir) {
   const tab = activeTab()
   const list = finished()
@@ -123,6 +123,18 @@ function toggleReplay () {
     return
   }
   tab.mode = 'replay'
+  tab.startFrac = 0
+  tab.autoplay = true
+  render()
+}
+
+/** Dragging the still's scrubber enters replay, paused, at that point. */
+function scrubFromStill (frac) {
+  const tab = activeTab()
+  if (tab.kind !== 'past') return
+  tab.mode = 'replay'
+  tab.startFrac = frac
+  tab.autoplay = false
   render()
 }
 
@@ -163,7 +175,11 @@ function render () {
     loadEntry(id).then((entry) => {
       if (activeTab() !== tab) return
       if (tab.mode === 'replay') {
-        replay = mountReplay(els.main, entry, { ordinal: ordinalOf(id) })
+        replay = mountReplay(els.main, entry, {
+          ordinal: ordinalOf(id),
+          startFrac: tab.startFrac || 0,
+          autoplay: tab.autoplay !== false
+        })
         return
       }
       renderStill(els.main, entry, {
@@ -171,7 +187,9 @@ function render () {
         besideOf: (bid) => {
           const e = entryById(bid)
           return e ? formatDate(e.started, e.tz) : null
-        }
+        },
+        onOpen: (bid, opts) => openPast(bid, opts),
+        onScrub: scrubFromStill
       })
     }).catch(console.error)
   }
@@ -191,8 +209,8 @@ window.addEventListener('keydown', (e) => {
   const k = e.key
   let handled = true
   if (k === '\\') toggleDrawer()
-  else if (k === '[' && !e.shiftKey) stepEntry(-1)
-  else if (k === ']' && !e.shiftKey) stepEntry(+1)
+  else if (k === ']' && !e.shiftKey) stepEntry(-1)
+  else if (k === '[' && !e.shiftKey) stepEntry(+1)
   else if (k === '{' || (k === '[' && e.shiftKey)) switchTab(-1)
   else if (k === '}' || (k === ']' && e.shiftKey)) switchTab(+1)
   else if (k === 'Enter' && activeTab().kind === 'writing') finishEntry().catch(console.error)

@@ -104,7 +104,10 @@ body {
 .dateline .unsaved { color: var(--now); }
 .dateline .clock { color: var(--now); margin-left: 0.75em; font-variant-numeric: tabular-nums; }
 .dateline .ordinal { color: var(--quiet); }
-.beside { font: 12px/1.65 var(--sans); color: var(--date); margin: -1.2em 0 1.65em; }
+.beside { font: 12px/1.65 var(--sans); color: var(--date); margin: 0 0 1.65em; }
+.beside-link { color: var(--date); text-decoration: none; border-bottom: 1px solid var(--line); }
+.beside-link:hover { color: var(--ink); border-bottom-color: var(--ink); }
+.reading .scrub { margin-top: -1.1em; margin-bottom: 1em; }
 
 .text { white-space: pre-wrap; overflow-wrap: break-word; padding-bottom: 40vh; }
 .text .dead { color: var(--dead); }

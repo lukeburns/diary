@@ -19,13 +19,14 @@ Beside them, `store/` holds an encrypted Hypercore index and a blob of every fin
 | ⌘↩ | finish the entry; the page clears |
 | ⌘N | finish and begin a new entry |
 | ⌘\ | drawer with every entry |
-| ⌘[ / ⌘] | previous / next entry in this tab (from the writing tab, ⌘[ opens the previous entry in a new tab) |
+| ⌘] / ⌘[ | back / forward in time within this tab (from the writing tab, ⌘] opens the previous entry in a new tab) |
 | ⌘⇧[ / ⌘⇧] | move between tabs |
 | ⌘W | close a past tab |
 | space | on a past tab, replay; again to pause |
+| ← / → | while replaying, step five seconds |
 | esc | back from replay to the still |
 
-A finished entry shows its shape: the final text at full ink, everything cut kept in place at a fifth of it. Under the date it lists what was open beside it while it was written.
+A finished entry shows its shape: the final text at full ink, everything cut kept in place at a fifth of it. The hairline under the date is the scrubber; it rests at the end on the still, and dragging it enters replay at that point, paused. Under the date, what was open beside the entry while it was written, each a link.
 
 An entry also finishes when the app quits, or when the day has changed and nothing has been typed for an hour.
 
