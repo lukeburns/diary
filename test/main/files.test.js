@@ -1,0 +1,116 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, readFile, writeFile, mkdir } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createStore } from '../../src/main/files.js'
+import { encodeHeader, encodeEvent } from '../../src/trace/record.js'
+
+const TZ = 'America/Los_Angeles'
+const fresh = async () => {
+  const root = await mkdtemp(join(tmpdir(), 'diary-'))
+  return { root, store: createStore(root) }
+}
+const frame = (t, pos, del, ins, caret) => ({ t, d: [pos, del, ins], s: caret, e: caret, dir: 'none' })
+
+test('createEntry writes a header with the local start time and offset', async () => {
+  const { store } = await fresh()
+  const e = await store.createEntry({ device: 'dev-1', started: new Date('2026-11-08T19:09:36.000Z'), tz: TZ })
+  assert.match(e.id, /^[0-9a-f]{64}$/)
+  assert.equal(e.started, '2026-11-08T11:09:36.000-08:00')
+  assert.equal(e.tz, TZ)
+  assert.match(e.path, /\/entries\/2026\/2026-11-08T11-09-36\.000-08-00_[0-9a-f]{8}\.ndjson$/)
+  const text = await readFile(e.path, 'utf8')
+  assert.deepEqual(JSON.parse(text.trim()), { v: 1, id: e.id, device: 'dev-1', started: e.started, tz: TZ })
+  assert.equal(store.openEntryId, e.id)
+})
+
+test('append, finish, list and read round-trip', async () => {
+  const { store } = await fresh()
+  const e = await store.createEntry({ device: 'dev-1', started: new Date('2026-11-08T19:09:36.000Z'), tz: TZ })
+  await store.appendEvents(e.id, [frame(0, 0, 0, 'h', 1), frame(90, 1, 0, 'i', 2)])
+  await store.finishEntry(e.id, 400)
+  assert.equal(store.openEntryId, null)
+
+  const list = await store.listEntries()
+  assert.equal(list.length, 1)
+  assert.equal(list[0].id, e.id)
+  assert.equal(list[0].status, 'finished')
+  assert.equal(list[0].final, 'hi')
+  assert.equal(list[0].firstWords, 'hi')
+  assert.equal(list[0].stats.keystrokes, 2)
+  assert.equal(list[0].started, e.started)
+
+  const read = await store.readEntry(e.id)
+  assert.equal(read.events.length, 2)
+  assert.equal(read.ended, true)
+  assert.equal(read.endT, 400)
+})
+
+test('finishing twice writes one end line', async () => {
+  const { store } = await fresh()
+  const e = await store.createEntry({ device: 'dev-1', tz: TZ })
+  await store.appendEvents(e.id, [frame(0, 0, 0, 'x', 1)])
+  await store.finishEntry(e.id, 10)
+  await store.finishEntry(e.id, 20)
+  const text = await readFile(e.path, 'utf8')
+  assert.equal(text.split('\n').filter((l) => l.includes('"end":true')).length, 1)
+})
+
+test('listEntries is newest first', async () => {
+  const { store } = await fresh()
+  const a = await store.createEntry({ device: 'd', started: new Date('2026-11-08T19:00:00.000Z'), tz: TZ })
+  await store.appendEvents(a.id, [frame(0, 0, 0, 'a', 1)])
+  await store.finishEntry(a.id, 1)
+  const b = await store.createEntry({ device: 'd', started: new Date('2026-11-09T19:00:00.000Z'), tz: TZ })
+  await store.appendEvents(b.id, [frame(0, 0, 0, 'b', 1)])
+  await store.finishEntry(b.id, 1)
+  const list = await store.listEntries()
+  assert.deepEqual(list.map((x) => x.id), [b.id, a.id])
+})
+
+test('an entry whose final text is empty lists its dead text, marked', async () => {
+  const { store } = await fresh()
+  const e = await store.createEntry({ device: 'd', tz: TZ })
+  await store.appendEvents(e.id, [frame(0, 0, 0, 'abc', 3), frame(50, 0, 3, '', 0)])
+  await store.finishEntry(e.id, 60)
+  const [row] = await store.listEntries()
+  assert.equal(row.final, '')
+  assert.equal(row.firstWords, '…abc')
+})
+
+async function rawFile (root, name, lines) {
+  await mkdir(join(root, 'entries', '2026'), { recursive: true })
+  const path = join(root, 'entries', '2026', name)
+  await writeFile(path, lines.join('\n') + '\n')
+  return path
+}
+
+test('sealUnsealed seals files without an end line at their last event, once', async () => {
+  const { root, store } = await fresh()
+  const header = { id: 'f'.repeat(64), device: 'd', started: '2026-11-08T11:09:36.000-08:00', tz: TZ }
+  await rawFile(root, '2026-11-08T11-09-36.000-08-00_ffffffff.ndjson', [
+    encodeHeader(header), encodeEvent(frame(0, 0, 0, 'h', 1)), encodeEvent(frame(90, 1, 0, 'i', 2))
+  ])
+  assert.deepEqual(await store.sealUnsealed(), [header.id])
+  const read = await store.readEntry(header.id)
+  assert.equal(read.ended, true)
+  assert.equal(read.endT, 90)
+  assert.deepEqual(await store.sealUnsealed(), [])
+  const [row] = await store.listEntries()
+  assert.equal(row.status, 'finished')
+})
+
+test('a truncated last line is sealed at the last complete event', async () => {
+  const { root, store } = await fresh()
+  const header = { id: 'e'.repeat(64), device: 'd', started: '2026-11-08T11:09:36.000-08:00', tz: TZ }
+  const path = await rawFile(root, '2026-11-08T11-09-36.000-08-00_eeeeeeee.ndjson', [
+    encodeHeader(header), encodeEvent(frame(0, 0, 0, 'h', 1))
+  ])
+  await writeFile(path, '{"t":500,"d":[1,0', { flag: 'a' })
+  assert.deepEqual(await store.sealUnsealed(), [header.id])
+  const read = await store.readEntry(header.id)
+  assert.equal(read.events.length, 1)
+  assert.equal(read.endT, 0)
+  assert.equal(read.truncated, false, 'the sealed file must parse cleanly')
+})
