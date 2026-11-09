@@ -39,6 +39,22 @@ export function localIso (date, tz) {
 const systemTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone
 const textPath = (path) => path.replace(/\.ndjson$/, '.txt')
 
+/** The list row for one parsed entry: what the drawer and the index both need. */
+export function rowFromParsed (path, parsed) {
+  const header = parsed.header || {}
+  const final = finalText(parsed.events)
+  let words = firstWords(final)
+  if (!words) {
+    const dead = buildStill(parsed.events).filter((r) => !r.alive).map((r) => r.text).join(' ')
+    words = dead ? '…' + firstWords(dead) : ''
+  }
+  return {
+    id: header.id, device: header.device, started: header.started, tz: header.tz,
+    status: parsed.ended ? 'finished' : 'open',
+    final, firstWords: words, stats: stats(parsed.events), path
+  }
+}
+
 export function createStore (root, { log = (msg) => console.error(msg) } = {}) {
   const entriesDir = join(root, 'entries')
   const paths = new Map()     // id → path
@@ -118,23 +134,20 @@ export function createStore (root, { log = (msg) => console.error(msg) } = {}) {
     return 'sealed'
   }
 
-  function row (path, parsed) {
-    const header = parsed.header || {}
-    const final = finalText(parsed.events)
-    let words = firstWords(final)
-    if (!words) {
-      const dead = buildStill(parsed.events).filter((r) => !r.alive).map((r) => r.text).join(' ')
-      words = dead ? '…' + firstWords(dead) : ''
-    }
-    return {
-      id: header.id, device: header.device, started: header.started, tz: header.tz,
-      status: parsed.ended ? 'finished' : 'open',
-      final, firstWords: words, stats: stats(parsed.events), path
-    }
-  }
+  const row = rowFromParsed
 
   return {
     get openEntryId () { return openEntryId },
+    get root () { return root },
+
+    /** Every entry file on disk, oldest year first. */
+    listFiles: scanFiles,
+
+    /** Parse one file by path, without needing its id first. */
+    async readPath (path) {
+      const { parsed } = await readParsed(path)
+      return parsed
+    },
 
     createEntry ({ device, started = new Date(), tz = systemTz() } = {}) {
       return serial(async () => {
