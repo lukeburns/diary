@@ -31,6 +31,21 @@ const LINES_PER_BLOCK = 50 // when re-appending a whole file; live batches are o
 const hex = (buf) => buf.toString('hex')
 const unhex = (s) => Buffer.from(s, 'hex')
 
+/**
+ * The public keys this device's index and journal will have, known before any
+ * encryption key is: a fresh device sends them in a pairing request.
+ */
+export async function peekKeys (storeDir, device) {
+  const store = new Corestore(storeDir)
+  await store.ready()
+  const index = store.get({ name: 'index' })
+  const journal = store.get({ name: 'journal-' + device.id })
+  await Promise.all([index.ready(), journal.ready()])
+  const keys = { indexKey: hex(index.key), journalKey: hex(journal.key) }
+  await store.close()
+  return keys
+}
+
 export function createHyper (storeDir, { key, device }) {
   if (!Buffer.isBuffer(key) || key.length !== 32) throw new Error('hyper: key must be 32 bytes')
   const store = new Corestore(storeDir)
@@ -57,13 +72,28 @@ export function createHyper (storeDir, { key, device }) {
   }
 
   async function openPeer (peer) {
-    if (peerBees.has(peer.id)) return
+    if (peerBees.has(peer.indexKey)) return
     const indexCore = store.get({ key: unhex(peer.indexKey), encryption: { key } })
     await indexCore.ready()
     const peerBee = new Hyperbee(indexCore, { keyEncoding: 'utf-8', valueEncoding: 'json' })
     await peerBee.ready()
-    peerBees.set(peer.id, peerBee)
-    await coreFor(peer.journalKey).ready()
+    peerBees.set(peer.indexKey, peerBee)
+    if (peer.journalKey) await coreFor(peer.journalKey).ready()
+  }
+
+  /** A peer added with only its index key learns its id, label and journal key from its own index. */
+  async function resolvePeer (peer) {
+    if (peer.id && peer.label && peer.journalKey) return peer
+    const peerBee = peerBees.get(peer.indexKey)
+    if (!peerBee) return peer
+    await refresh(peerBee.core)
+    const devices = await readRange(peerBee, 'device/', 'device0')
+    if (!devices.length) return peer
+    const d = devices[0]
+    const full = { id: d.id, label: d.label, indexKey: peer.indexKey, journalKey: d.journalKey }
+    await bee.put(PEER + peer.indexKey, full)
+    await coreFor(full.journalKey).ready()
+    return full
   }
 
   function ready () {
@@ -170,12 +200,19 @@ export function createHyper (storeDir, { key, device }) {
     addPeer (peer) {
       return serial(async () => {
         await ready()
-        await bee.put(PEER + peer.id, { id: peer.id, label: peer.label, indexKey: peer.indexKey, journalKey: peer.journalKey })
+        if (!peer.indexKey) throw new Error('a peer needs at least an index key')
+        await bee.put(PEER + peer.indexKey, { id: peer.id || null, label: peer.label || null, indexKey: peer.indexKey, journalKey: peer.journalKey || null })
         await openPeer(peer)
       })
     },
 
-    async peers () { await ready(); return readPeers() },
+    /** Paired devices, filled in from their own indexes where we can reach them. */
+    async peers () {
+      await ready()
+      const out = []
+      for (const peer of await readPeers()) out.push(await resolvePeer(peer))
+      return out
+    },
 
     /** Live mirror: an entry begins. The header line becomes the first block of its range. */
     begin (entry, headerLine, root) {
