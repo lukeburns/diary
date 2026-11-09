@@ -1,6 +1,6 @@
-import { readFile, writeFile } from 'node:fs/promises'
-import { randomBytes } from 'node:crypto'
-import { join } from 'node:path'
+import { readFile, writeFile } from 'fs/promises'
+import { randomBytes } from 'crypto'
+import { join } from 'path'
 
 /**
  * The store's block-encryption key: 32 random bytes, generated once, kept on

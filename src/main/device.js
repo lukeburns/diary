@@ -1,7 +1,7 @@
-import { randomBytes } from 'node:crypto'
-import { readFile, writeFile, mkdir } from 'node:fs/promises'
-import { hostname } from 'node:os'
-import { join } from 'node:path'
+import { randomBytes } from 'crypto'
+import { readFile, writeFile, mkdir } from 'fs/promises'
+import { hostname } from 'os'
+import { join } from 'path'
 
 /** A stable identity for this installation: random 32 bytes and a human label. */
 export async function getDeviceId (dir) {

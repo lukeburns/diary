@@ -11,16 +11,52 @@
   },
   "license": "UNLICENSED",
   "devDependencies": {
+    "bare": "^1.36.2",
     "electron": "^45.2.3",
     "hyperdht": "^6.36.0"
   },
   "dependencies": {
     "b4a": "^1.9.0",
+    "bare-crypto": "^1.15.4",
+    "bare-fs": "^4.8.4",
+    "bare-os": "^3.9.4",
+    "bare-path": "^3.1.2",
+    "bare-url": "^2.5.6",
     "blind-pairing": "^2.3.1",
     "corestore": "^7.16.1",
     "hyperbee": "^2.27.3",
     "hyperblobs": "^2.13.0",
     "hyperswarm": "^4.17.2",
     "z32": "^1.1.0"
+  },
+  "imports": {
+    "fs": {
+      "bare": "bare-fs",
+      "default": "fs"
+    },
+    "fs/promises": {
+      "bare": "bare-fs/promises",
+      "default": "fs/promises"
+    },
+    "path": {
+      "bare": "bare-path",
+      "default": "path"
+    },
+    "crypto": {
+      "bare": "bare-crypto",
+      "default": "crypto"
+    },
+    "os": {
+      "bare": "bare-os",
+      "default": "os"
+    },
+    "url": {
+      "bare": "bare-url",
+      "default": "url"
+    },
+    "stream": {
+      "bare": "bare-stream",
+      "default": "stream"
+    }
   }
 }

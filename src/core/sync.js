@@ -7,7 +7,7 @@
  * has opened by key. No server of ours; later a blind peer joins the same topic
  * and mirrors blocks it cannot read.
  */
-import { createHash } from 'node:crypto'
+import { createHash } from 'crypto'
 import Hyperswarm from 'hyperswarm'
 
 export function topicFor (key) {

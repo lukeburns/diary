@@ -15,8 +15,8 @@
  * indexes. The open entry is mirrored into the journal as it is written, one
  * block per flush, so a follower sees the writing as it happens.
  */
-import { stat, readFile } from 'node:fs/promises'
-import { relative } from 'node:path'
+import { stat, readFile } from 'fs/promises'
+import { relative } from 'path'
 import Corestore from 'corestore'
 import Hyperbee from 'hyperbee'
 import { rowFromParsed } from '../main/files.js'
@@ -183,7 +183,8 @@ export function createHyper (storeDir, { key, device }) {
    * connected, ask and wait briefly for the answer; when none is, there is nothing
    * to learn and nothing to wait for.
    */
-  const debug = (...a) => { if (process.env.DIARY_DEBUG) console.log('[hyper]', ...a) }
+  const env = (typeof process !== 'undefined' && process.env) || (typeof Bare !== 'undefined' && Bare.env) || {}
+  const debug = (...a) => { if (env.DIARY_DEBUG) console.log('[hyper]', ...a) }
 
   async function refresh (core) {
     if (!core.peers || core.peers.length === 0) { debug('refresh: no peers on', hex(core.key).slice(0, 8), 'length', core.length); return }

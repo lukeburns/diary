@@ -9,9 +9,9 @@
  * appends to a file land in the order they were issued and never interleave
  * with a finish or a seal.
  */
-import { randomBytes } from 'node:crypto'
-import { mkdir, appendFile, writeFile, readFile, readdir, truncate, unlink } from 'node:fs/promises'
-import { join } from 'node:path'
+import { randomBytes } from 'crypto'
+import { mkdir, appendFile, writeFile, readFile, readdir, truncate, unlink } from 'fs/promises'
+import { join } from 'path'
 import { encodeHeader, encodeEvent, encodeEnd, parseEntry, finalText, stats, firstWords } from '../trace/record.js'
 import { buildStill } from '../trace/still.js'
 
