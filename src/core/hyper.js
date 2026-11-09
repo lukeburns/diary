@@ -212,7 +212,7 @@ export function createHyper (storeDir, { key, device }) {
   function toRow (rec, remote) {
     return {
       id: rec.id, device: rec.device, started: rec.started, tz: rec.tz, status: rec.status,
-      final: rec.final, firstWords: rec.firstWords, stats: rec.stats,
+      final: rec.final, firstWords: rec.firstWords, stats: rec.stats, origin: rec.origin || null,
       path: rec.path, log: rec.log || null, presence: rec.presence || [], remote
     }
   }
@@ -241,7 +241,7 @@ export function createHyper (storeDir, { key, device }) {
     const presence = [...new Set(parsed.events.filter((e) => e.p && e.p.open).map((e) => e.p.open))]
     return {
       id: row.id, device: row.device, started: row.started, tz: row.tz, status: row.status,
-      stats: row.stats, firstWords: row.firstWords, final: row.final,
+      stats: row.stats, firstWords: row.firstWords, final: row.final, origin: row.origin || null,
       presence, log, file, path: relative(root, path)
     }
   }

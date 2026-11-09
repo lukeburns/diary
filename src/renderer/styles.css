@@ -77,7 +77,7 @@ body {
   text-overflow: ellipsis;
 }
 #drawer .row.current .w { color: var(--ink); }
-#drawer .row.remote { grid-template-columns: 70px 1fr auto; }
+#drawer .row.remote, #drawer .row.origin { grid-template-columns: 70px 1fr auto; }
 #drawer .row .who { color: var(--quiet); font-size: 11px; padding-left: 8px; }
 #drawer .row.remote .w { color: #6b6b68; }
 #drawer { display: flex; flex-direction: column; }

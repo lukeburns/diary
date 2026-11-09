@@ -10,8 +10,10 @@
  */
 import { blankState, step } from './state.js'
 
-export function encodeHeader ({ id, device, started, tz }) {
-  return JSON.stringify({ v: 1, id, device, started, tz })
+export function encodeHeader ({ id, device, started, tz, origin }) {
+  const header = { v: 1, id, device, started, tz }
+  if (origin) header.origin = origin // where the entry was written, when not in this diary (e.g. 'the earlier app')
+  return JSON.stringify(header)
 }
 
 export function encodeEvent (ev) {

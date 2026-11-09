@@ -74,7 +74,7 @@ export function serveCore (stream, { bootstrap } = {}) {
         await settling
         const labels = new Map([[device.id, device.label]])
         for (const p of await hyper.peers()) if (p.id) labels.set(p.id, p.label || 'another device')
-        return (await hyper.listAll()).map((r) => ({ ...r, label: labels.get(r.device) || 'another device' }))
+        return (await hyper.listAll()).map((r) => ({ ...r, label: labels.get(r.device) || r.origin || 'another device' }))
       },
 
       async read ({ id }) {

@@ -34,7 +34,7 @@ export function renderDrawer (el, state, { currentId, writingEntry, onOpen, onIn
       list.append(h)
     }
     const row = document.createElement('div')
-    row.className = 'row' + (r.id === currentId ? ' current' : '') + (r.open ? ' open' : '') + (r.remote ? ' remote' : '')
+    row.className = 'row' + (r.id === currentId ? ' current' : '') + (r.open ? ' open' : '') + (r.remote ? ' remote' : '') + (r.origin ? ' origin' : '')
     const d = document.createElement('span')
     d.className = 'd'
     d.textContent = formatShort(r.started, r.tz)
@@ -44,10 +44,10 @@ export function renderDrawer (el, state, { currentId, writingEntry, onOpen, onIn
     else if (r.remote && r.status === 'open') w.textContent = `writing on ${r.label || 'another device'}`
     else w.textContent = r.firstWords
     row.append(d, w)
-    if (r.remote && r.status !== 'open') {
+    if ((r.remote || r.origin) && r.status !== 'open') {
       const who = document.createElement('span')
       who.className = 'who'
-      who.textContent = r.label || 'another device'
+      who.textContent = r.label || r.origin || 'another device'
       row.append(who)
     }
     if (!r.open) row.addEventListener('click', (ev) => onOpen(r.id, { newTab: ev.metaKey }))

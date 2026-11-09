@@ -16,7 +16,11 @@
     "bare-pack": "^3.0.2",
     "electron": "^45.2.3",
     "esbuild": "^0.28.2",
-    "hyperdht": "^6.36.0"
+    "hyperdht": "^6.36.0",
+    "prosemirror-model": "^1.25.13",
+    "prosemirror-schema-basic": "^1.2.5",
+    "prosemirror-state": "^1.4.4",
+    "prosemirror-transform": "^1.12.5"
   },
   "dependencies": {
     "b4a": "^1.9.0",

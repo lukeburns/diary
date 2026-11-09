@@ -49,7 +49,7 @@ export function rowFromParsed (path, parsed) {
     words = dead ? '…' + firstWords(dead) : ''
   }
   return {
-    id: header.id, device: header.device, started: header.started, tz: header.tz,
+    id: header.id, device: header.device, started: header.started, tz: header.tz, origin: header.origin || null,
     status: parsed.ended ? 'finished' : 'open',
     final, firstWords: words, stats: stats(parsed.events), path
   }
@@ -152,14 +152,13 @@ export function createStore (root, { log = (msg) => console.error(msg) } = {}) {
     /** The file behind an id. */
     pathOf: pathFor,
 
-    createEntry ({ device, started = new Date(), tz = systemTz() } = {}) {
+    createEntry ({ device, started = new Date(), tz = systemTz(), id = randomBytes(32).toString('hex'), origin } = {}) {
       return serial(async () => {
-        const id = randomBytes(32).toString('hex')
         const startedIso = localIso(started, tz)
         const dir = join(entriesDir, startedIso.slice(0, 4))
         await mkdir(dir, { recursive: true })
         const path = join(dir, `${startedIso.replace(/:/g, '-')}_${id.slice(0, 8)}.ndjson`)
-        await writeFile(path, encodeHeader({ id, device, started: startedIso, tz }) + '\n', { flag: 'wx' })
+        await writeFile(path, encodeHeader({ id, device, started: startedIso, tz, origin }) + '\n', { flag: 'wx' })
         paths.set(id, path)
         openEntryId = id
         return { id, started: startedIso, tz, path }

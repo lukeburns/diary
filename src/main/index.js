@@ -88,7 +88,7 @@ async function listEntries () {
   for (const p of await hyper.peers()) if (p.id) labels.set(p.id, p.label || 'another device')
   const rows = await hyper.listAll()
   if (process.env.DIARY_DEBUG) console.log(`list: ${rows.length} rows (${rows.filter((r) => r.remote).length} remote) in ${Date.now() - t0}ms`)
-  return rows.map((r) => ({ ...r, label: labels.get(r.device) || 'another device' }))
+  return rows.map((r) => ({ ...r, label: labels.get(r.device) || r.origin || 'another device' }))
 }
 
 /** An entry's parsed record: from its file here, or from a journal if it lives on another device. */
