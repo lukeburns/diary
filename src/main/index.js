@@ -165,6 +165,17 @@ function watchRollover () {
 }
 
 app.whenReady().then(async () => {
+  // Dev hook: prove the hypercore stack loads and round-trips inside Electron's main process.
+  if (process.env.DIARY_HYPER_SPIKE) {
+    try {
+      const { spike } = await import('../../tools/hyper-spike.mjs')
+      console.log('HYPER_SPIKE ' + JSON.stringify(await spike()))
+    } catch (err) {
+      console.log('HYPER_SPIKE_FAILED ' + (err && err.stack ? err.stack : err))
+    }
+    app.quit()
+    return
+  }
   installMenu()
   const userData = app.getPath('userData')
   device = await getDeviceId(userData)

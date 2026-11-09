@@ -12,5 +12,10 @@
   "license": "UNLICENSED",
   "devDependencies": {
     "electron": "^45.2.3"
+  },
+  "dependencies": {
+    "corestore": "^7.16.1",
+    "hyperbee": "^2.27.3",
+    "hyperblobs": "^2.13.0"
   }
 }
