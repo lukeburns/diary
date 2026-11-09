@@ -1,5 +1,36 @@
 # diary
 
-A solo writing practice. The keystroke trace is the entry.
+A solo writing practice. You open it and write; the keystroke trace is the entry. Nothing is ever edited after a sitting ends, and you return to an old entry by opening it beside today's and writing a new one. There is no publish button, no account, and nothing leaves this machine.
 
-Design: `docs/superpowers/specs/2026-11-08-diary-lab-design.md`.
+## Run
+
+    npm install
+    npm start
+
+Entries are plain files under `~/Library/Application Support/diary/entries/<year>/`, one `.ndjson` per entry. Delete the folder and the diary is gone; copy it and the diary moves.
+
+## Keys
+
+| | |
+|---|---|
+| type | starts today's entry at the first character |
+| ⌘↩ | finish the entry; the page clears |
+| ⌘N | finish and begin a new entry |
+| ⌘\ | drawer with every entry |
+| ⌘[ / ⌘] | previous / next entry in this tab (from the writing tab, ⌘[ opens the previous entry in a new tab) |
+| ⌘⇧[ / ⌘⇧] | move between tabs |
+| ⌘W | close a past tab |
+| space | on a past tab, replay; again to pause |
+| esc | back from replay to the still |
+
+A finished entry shows its shape: the final text at full ink, everything cut kept in place at a fifth of it. Under the date it lists what was open beside it while it was written.
+
+An entry also finishes when the app quits, or when the day has changed and nothing has been typed for an hour.
+
+## Development
+
+    npm test
+
+`test/fixtures/make-fixtures.mjs <dir>` writes two sample entries into an isolated data directory. The app honours `DIARY_USER_DATA=<dir>` to use it, `DIARY_SCREENSHOT=<png>` to capture the window and quit, `DIARY_OPEN_PAST=1` to open the newest entry with the drawer, and `DIARY_REPLAY=1` to start it replaying.
+
+Design: `docs/superpowers/specs/2026-11-08-diary-lab-design.md`. Plan: `docs/superpowers/plans/2026-11-08-diary-v1.md`.
