@@ -7,7 +7,9 @@ A solo writing practice. You open it and write; the keystroke trace is the entry
     npm install
     npm start
 
-Entries are plain files under `~/Library/Application Support/diary/entries/<year>/`, one `.ndjson` per entry. Delete the folder and the diary is gone; copy it and the diary moves.
+Entries are plain files under `~/Library/Application Support/diary/entries/<year>/`, one `.ndjson` per entry and a `.txt` of its final text. Those files are the diary. Copy them and the diary moves.
+
+Beside them, `store/` holds an encrypted Hypercore index and a blob of every finished entry, and `store.key` holds the store's key wrapped by the macOS keychain. The store is derived from the files and rebuilt from them at launch, so deleting `store/` loses nothing. It exists so that a second device can be paired later without migrating anything.
 
 ## Keys
 
