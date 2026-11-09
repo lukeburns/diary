@@ -239,7 +239,14 @@ function render () {
           } catch (err) { console.error(err) }
         }, 1000)
       }
-    }).catch(console.error)
+    }).catch((err) => {
+      console.error(err)
+      if (activeTab() !== tab) return
+      const note = document.createElement('div')
+      note.className = 'col note'
+      note.textContent = (err && err.message) || String(err)
+      els.main.replaceChildren(note) // the next change announcement renders again and retries
+    })
   }
 }
 

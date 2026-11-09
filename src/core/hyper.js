@@ -155,6 +155,7 @@ export function createHyper (storeDir, { key, device }) {
     })
   }
   const PEER_READ_MS = 1500
+  const BLOCK_WAIT_MS = 15000
 
   /** Like readRange, but says whether the read ran to the end or was cut short. */
   function readRangeComplete (db, gte, lt, { timeoutMs }) {
@@ -337,7 +338,10 @@ export function createHyper (storeDir, { key, device }) {
           const file = await stamp(path)
           const rel = relative(root, path)
           const prev = byPath.get(rel)
-          if (prev && prev.file && prev.file.size === file.size && prev.file.mtimeMs === file.mtimeMs) {
+          // Unchanged on disk and already carried by the journal (an open entry has no range yet;
+          // a record from before journals existed has none either, and must be imported now).
+          const carried = prev && (prev.log || prev.status !== 'finished')
+          if (carried && prev.file && prev.file.size === file.size && prev.file.mtimeMs === file.mtimeMs) {
             unchanged++
             continue
           }
@@ -402,7 +406,7 @@ export function createHyper (storeDir, { key, device }) {
       const parts = []
       for (let i = rec.log.from; i < to; i++) {
         const t0 = Date.now()
-        parts.push(await core.get(i))
+        parts.push(await core.get(i, { timeout: BLOCK_WAIT_MS })) // fail, rather than hang, when the other device is away
         if (Date.now() - t0 > 500) debug('readText block', i, 'took', Date.now() - t0, 'ms')
       }
       return Buffer.concat(parts).toString()

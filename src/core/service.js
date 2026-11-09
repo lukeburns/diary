@@ -81,8 +81,12 @@ export function serveCore (stream, { bootstrap } = {}) {
         try {
           return await files.readEntry(id)
         } catch (err) {
-          const text = await hyper.readText(id)
-          if (text === null) throw err
+          let text = null
+          try { text = await hyper.readText(id) } catch (e) { throw new Error('this entry has not arrived from the other device yet') }
+          if (text === null) {
+            const known = (await hyper.listAll()).some((r) => r.id === id)
+            throw known ? new Error('this entry has not arrived from the other device yet') : err
+          }
           return parseEntry(text)
         }
       },

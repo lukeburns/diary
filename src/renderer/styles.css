@@ -177,3 +177,6 @@ body {
   color: var(--quiet);
   padding: 34px 24px;
 }
+
+/* When an entry cannot be shown yet, say why, quietly. */
+.note { font: 13px/1.6 var(--sans); color: var(--quiet); }

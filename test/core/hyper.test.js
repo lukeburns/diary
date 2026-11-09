@@ -166,3 +166,32 @@ test('deleting the store and reconciling again rebuilds the same list', async (t
 })
 
 void encodeHeader
+
+test('reconcile imports a sealed entry whose record predates the journal, though its file is unchanged', async (t) => {
+  const { root, files, hyper, key, a } = await seeded()
+  await hyper.reconcile(files)
+  const before = (await hyper.list()).find((r) => r.id === a.id)
+  assert.ok(before.log, 'the fresh import has a range')
+  await hyper.close()
+
+  // An index written before journals existed: the same record, without a range.
+  const { default: Corestore } = await import('corestore')
+  const { default: Hyperbee } = await import('hyperbee')
+  const store = new Corestore(join(root, 'store'))
+  const bee = new Hyperbee(store.get({ name: 'index', encryption: { key } }), { keyEncoding: 'utf-8', valueEncoding: 'json' })
+  await bee.ready()
+  const node = await bee.get('entry/' + a.id)
+  const old = { ...node.value }
+  delete old.log
+  await bee.put('entry/' + a.id, old)
+  await store.close()
+
+  const again = createHyper(join(root, 'store'), { key, device })
+  await again.ready()
+  t.after(() => again.close())
+  assert.equal((await again.list()).find((r) => r.id === a.id).log, null, 'the old record has no range')
+  await again.reconcile(files)
+  const after = (await again.list()).find((r) => r.id === a.id)
+  assert.ok(after.log, 'reconcile gave the old record a range')
+  assert.equal(await again.readText(a.id), await readFile(files.pathOf ? await files.pathOf(a.id) : after.path, 'utf8'))
+})

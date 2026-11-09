@@ -58,6 +58,7 @@ export default function App () {
         : await rpc.call(msg.method, msg.params)
       post({ id: msg.id, result: result === undefined ? null : result })
     } catch (err) {
+      if (__DEV__) console.log('diary: ' + msg.method + ' failed: ' + ((err && err.message) || String(err)))
       post({ id: msg.id, error: (err && err.message) || String(err) })
     }
   }
