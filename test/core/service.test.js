@@ -98,3 +98,41 @@ test('two services pair over RPC and each lists the other\'s entry', async (t) =
   const read = await b.client.call('read', { id: ea.id })
   assert.equal(read.events.length, 1)
 })
+
+test('a suspended service resumes and still lists and reads the other device\'s entry', async (t) => {
+  const net = await createTestnet(3)
+  const a = connect(net.bootstrap)
+  const b = connect(net.bootstrap)
+  t.after(async () => { await a.service.close(); await b.service.close(); await net.destroy() })
+
+  const rootA = await mkdtemp(join(tmpdir(), 'diary-susp-a-'))
+  const rootB = await mkdtemp(join(tmpdir(), 'diary-susp-b-'))
+  const devA = { id: randomBytes(32).toString('hex'), label: 'laptop' }
+  const devB = { id: randomBytes(32).toString('hex'), label: 'phone' }
+  const keyA = randomBytes(32).toString('hex')
+  await a.client.call('open', { root: rootA, device: devA, key: keyA })
+  const text = await a.client.call('invite')
+  const paired = await b.client.call('pair', { text, root: rootB, device: devB })
+  await b.client.call('open', { root: rootB, device: devB, key: paired.diaryKey })
+  await b.client.call('addPeer', { indexKey: paired.inviterIndexKey })
+
+  // The phone goes to the background and comes back.
+  await b.client.call('suspend')
+  await b.client.call('resume')
+
+  // Meanwhile the laptop writes; the phone, resumed, sees and reads it.
+  const ea = await a.client.call('create', {})
+  await a.client.call('append', { id: ea.id, events: [frame(0, 0, 0, 'after the nap', 13)] })
+  await a.client.call('finish', { id: ea.id, t: 500 })
+  const until = Date.now() + 15000
+  let rows = []
+  while (Date.now() < until) {
+    rows = await b.client.call('list')
+    if (rows.some((r) => r.id === ea.id)) break
+    await new Promise((r) => setTimeout(r, 200))
+  }
+  assert.ok(rows.some((r) => r.id === ea.id), 'the resumed phone lists the new entry')
+  const read = await b.client.call('read', { id: ea.id })
+  assert.equal(read.events.length, 1)
+  assert.ok(b.events.some(([e]) => e === 'changed'), 'resuming announced a change so the page looks again')
+})

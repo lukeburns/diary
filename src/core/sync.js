@@ -57,6 +57,10 @@ export function createSync ({ hyper, key, bootstrap, swarm } = {}) {
       return swarm.flush()
     },
 
+    /** Background: stop networking without forgetting the topic; `resume` reconnects. */
+    async suspend () { if (own) await swarm.suspend() },
+    async resume () { if (own) await swarm.resume() },
+
     async stop () {
       if (discovery) await discovery.destroy().catch(() => {})
       discovery = null

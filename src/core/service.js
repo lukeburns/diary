@@ -35,6 +35,20 @@ export function serveCore (stream, { bootstrap } = {}) {
     inviter = sync = hyper = null
   }
 
+  /** The app leaves the foreground: networking and storage pause but nothing is forgotten. */
+  async function suspend () {
+    if (sync) await sync.suspend().catch(() => {})
+    if (hyper) await hyper.suspend().catch(() => {})
+  }
+
+  /** Back in the foreground: reopen storage, reconnect, and have the page look again. */
+  async function resume () {
+    if (hyper) await hyper.resume().catch(() => {})
+    if (sync) await sync.resume().catch(() => {})
+    reconcile()
+    rpc.emit('changed')
+  }
+
   function reconcile () {
     if (!hyper) return Promise.resolve()
     settling = hyper.reconcile(files).catch(() => {})
@@ -71,6 +85,7 @@ export function serveCore (stream, { bootstrap } = {}) {
       open: openDiary,
 
       async list () {
+        if (!hyper) throw new Error('the diary is not open')
         await settling
         const labels = new Map([[device.id, device.label]])
         for (const p of await hyper.peers()) if (p.id) labels.set(p.id, p.label || 'another device')
@@ -81,6 +96,7 @@ export function serveCore (stream, { bootstrap } = {}) {
         try {
           return await files.readEntry(id)
         } catch (err) {
+          if (!hyper) throw new Error('the diary is not open')
           let text = null
           try { text = await hyper.readText(id) } catch (e) { throw new Error('this entry has not arrived from the other device yet') }
           if (text === null) {
@@ -150,6 +166,9 @@ export function serveCore (stream, { bootstrap } = {}) {
         await rm(join(r, 'store'), { recursive: true, force: true })
       },
 
+      suspend: () => suspend(),
+      resume: () => resume(),
+
       async close () {
         if (open) { await files.finishEntry(open.id, Date.now() - open.startedMs).catch(() => {}); open = null }
         await closeAll()
@@ -157,5 +176,5 @@ export function serveCore (stream, { bootstrap } = {}) {
     }
   })
 
-  return { rpc, close: closeAll }
+  return { rpc, close: closeAll, suspend, resume }
 }

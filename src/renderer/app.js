@@ -17,6 +17,7 @@ const state = {
 }
 
 let liveTimer = null // re-reads a remote open entry while it is on screen
+let retryTimer = null // tries again while an entry's text has not arrived
 
 const els = {
   tabs: document.getElementById('tabs'),
@@ -184,6 +185,7 @@ function leaveReplay () {
 function render () {
   stopReplay()
   if (liveTimer) { clearInterval(liveTimer); liveTimer = null }
+  if (retryTimer) { clearTimeout(retryTimer); retryTimer = null }
   for (const t of state.tabs) if (t !== activeTab() && t.mode === 'replay') t.mode = 'still'
 
   renderTabs(els.tabs, state, {
@@ -245,7 +247,9 @@ function render () {
       const note = document.createElement('div')
       note.className = 'col note'
       note.textContent = (err && err.message) || String(err)
-      els.main.replaceChildren(note) // the next change announcement renders again and retries
+      els.main.replaceChildren(note)
+      // Blocks may be on their way: look again in a moment, and on any change announcement.
+      retryTimer = setTimeout(() => { retryTimer = null; if (activeTab() === tab) render() }, 3000)
     })
   }
 }

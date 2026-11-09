@@ -251,6 +251,10 @@ export function createHyper (storeDir, { key, device }) {
   return {
     ready,
 
+    /** The phone goes to the background: let the store release its files; `resume` reopens them. */
+    async suspend () { await ready(); await store.suspend() },
+    async resume () { await ready(); await store.resume() },
+
     /** What a paired device needs to follow this one. */
     async indexKey () { await ready(); return hex(bee.core.key) },
     async journalKey () { await ready(); return hex(journal.key) },

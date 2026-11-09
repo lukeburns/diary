@@ -9,8 +9,10 @@ import { serveCore } from './service.js'
 export default function start (ipc) {
   const service = serveCore(ipc)
   if (typeof Bare !== 'undefined' && Bare.on) {
-    // The host stops the worker; close the store first so no lock lingers.
-    Bare.on('suspend', () => { service.close().catch(() => {}) })
+    // Background and foreground: pause and resume, never close; the store would
+    // otherwise stay shut until the app is relaunched.
+    Bare.on('suspend', () => { service.suspend().catch(() => {}) })
+    Bare.on('resume', () => { service.resume().catch(() => {}) })
     Bare.on('exit', () => { service.close().catch(() => {}) })
   }
   return service

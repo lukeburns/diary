@@ -157,9 +157,15 @@
     document.addEventListener('touchend', end)
     document.addEventListener('touchcancel', end)
 
-    // Leaving replay: a tap on the date line while replaying.
+    // A finger has no spacebar. On a past entry, a tap on the words plays or
+    // pauses, as Space does; a tap on the date line while replaying leaves, as Escape does.
+    const key = (k) => window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }))
     document.addEventListener('click', (e) => {
-      if (e.target.closest('.replaying .dateline')) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      if (e.target.closest('a, button, input, #drawer, #tabs, .m-btn, [class*="scrub"]')) return
+      const col = e.target.closest('#main .col.reading, #main .col.replaying')
+      if (!col) return
+      if (e.target.closest('.dateline')) { if (col.classList.contains('replaying')) key('Escape'); return }
+      key(' ')
     })
   })
 
