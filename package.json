@@ -1,0 +1,16 @@
+{
+  "name": "diary",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A solo writing practice. The keystroke trace is the entry.",
+  "type": "module",
+  "main": "src/main/index.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test 'test/**/*.test.js'"
+  },
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "electron": "^45.2.3"
+  }
+}
