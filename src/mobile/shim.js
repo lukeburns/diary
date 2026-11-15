@@ -80,16 +80,22 @@
     mirror()
 
     // iOS keeps the page the same height under the keyboard, so the drawer's foot
-    // (invite, join) would sit beneath the keys. Fit the drawer to what is visible.
+    // (invite, join) and the bottom of the writing surface would sit beneath the
+    // keys, with the caret out of sight. Fit the body to what is visible: the
+    // writing surface then ends above the keyboard and scrolls to keep the caret.
     if (window.visualViewport) {
       const bodyEl = document.getElementById('body')
       let lastHeight = ''
       const fit = () => {
         const vv = window.visualViewport
-        const rect = bodyEl.getBoundingClientRect()
-        const visible = vv.offsetTop + vv.height - rect.top
-        const height = visible < rect.height - 1 ? Math.max(120, Math.round(visible)) + 'px' : ''
-        if (height !== lastHeight) { lastHeight = height; drawer.style.height = height }
+        const full = bodyEl.parentElement.getBoundingClientRect().height - bodyEl.getBoundingClientRect().top
+        const visible = vv.offsetTop + vv.height - bodyEl.getBoundingClientRect().top
+        const height = visible < full - 1 ? Math.max(120, Math.round(visible)) + 'px' : ''
+        if (height !== lastHeight) {
+          lastHeight = height
+          bodyEl.style.height = height
+          bodyEl.style.flex = height ? 'none' : ''
+        }
       }
       window.visualViewport.addEventListener('resize', fit)
       window.visualViewport.addEventListener('scroll', fit)
@@ -156,6 +162,41 @@
     }, { passive: false })
     document.addEventListener('touchend', end)
     document.addEventListener('touchcancel', end)
+
+    // iOS does not scroll a textarea to its caret as it is typed into, so past a
+    // screen's worth the writing goes on out of sight. Measure the caret on the
+    // surface's mirror and keep it inside the box, a line clear of the edges.
+    let revealing = false
+    const reveal = (ta) => {
+      if (revealing) return
+      revealing = true
+      requestAnimationFrame(() => {
+        revealing = false
+        const mirror = ta.parentElement && ta.parentElement.querySelector('.mirror')
+        if (!mirror) return
+        const text = ta.value + '\u200B'
+        if (mirror.textContent !== text) mirror.textContent = text
+        const node = mirror.firstChild
+        if (!node) return
+        const at = Math.min(ta.selectionDirection === 'backward' ? ta.selectionStart : ta.selectionEnd, node.length - 1)
+        const range = document.createRange()
+        range.setStart(node, at)
+        range.setEnd(node, at + 1)
+        const rects = range.getClientRects()
+        const r = rects[rects.length - 1]
+        if (!r || !r.height) return
+        const box = mirror.getBoundingClientRect()
+        const top = r.top - box.top + mirror.scrollTop
+        const line = r.height
+        let want = ta.scrollTop
+        if (top + line * 2 > ta.scrollTop + ta.clientHeight) want = top + line * 2 - ta.clientHeight
+        else if (top - line < ta.scrollTop) want = Math.max(0, top - line)
+        if (want !== ta.scrollTop) ta.scrollTop = want
+        mirror.scrollTop = ta.scrollTop
+      })
+    }
+    document.addEventListener('input', (e) => { if (e.target && e.target.tagName === 'TEXTAREA') reveal(e.target) })
+    document.addEventListener('selectionchange', () => { const a = document.activeElement; if (a && a.tagName === 'TEXTAREA') reveal(a) })
 
     // A finger has no spacebar. On a past entry, a tap on the words plays or
     // pauses, as Space does; a tap on the date line while replaying leaves, as Escape does.

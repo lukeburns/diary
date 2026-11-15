@@ -182,10 +182,13 @@ function leaveReplay () {
   render()
 }
 
+// What #main is showing: the tab and, for a past entry, which entry in which mode.
+// A render that wants the same thing leaves it alone, so opening the drawer or a
+// list refresh does not restart a replay in progress.
+let shown = null
+const mainKey = (tab) => (tab.kind === 'writing' ? 'writing' : `${tab.entryId}:${tab.mode}`)
+
 function render () {
-  stopReplay()
-  if (liveTimer) { clearInterval(liveTimer); liveTimer = null }
-  if (retryTimer) { clearTimeout(retryTimer); retryTimer = null }
   for (const t of state.tabs) if (t !== activeTab() && t.mode === 'replay') t.mode = 'still'
 
   renderTabs(els.tabs, state, {
@@ -208,10 +211,20 @@ function render () {
 
   const tab = activeTab()
   if (tab.kind === 'writing') {
+    stopReplay()
+    if (liveTimer) { clearInterval(liveTimer); liveTimer = null }
+    if (retryTimer) { clearTimeout(retryTimer); retryTimer = null }
+    shown = { tab, key: 'writing' }
     if (els.main.firstChild !== writing.el) els.main.replaceChildren(writing.el)
     writing.renderDate()
     writing.focus()
   } else {
+    const key = mainKey(tab)
+    if (shown && shown.tab === tab && shown.key === key) return // already on screen, possibly mid-replay
+    stopReplay()
+    if (liveTimer) { clearInterval(liveTimer); liveTimer = null }
+    if (retryTimer) { clearTimeout(retryTimer); retryTimer = null }
+    shown = { tab, key }
     const id = tab.entryId
     loadEntry(id).then((entry) => {
       if (activeTab() !== tab) return
@@ -244,6 +257,7 @@ function render () {
     }).catch((err) => {
       console.error(err)
       if (activeTab() !== tab) return
+      shown = null // nothing is on screen yet: the next render tries again
       const note = document.createElement('div')
       note.className = 'col note'
       note.textContent = (err && err.message) || String(err)

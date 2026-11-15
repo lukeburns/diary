@@ -29,7 +29,7 @@ body.dragging #drawer { visibility: visible; }
 #drawer .row .who { font-size: 12px; }
 .col { padding: 18px 20px 0; max-width: none; }
 .text { padding-bottom: 50vh; }
-.writing-host { min-height: 50vh; }
+.writing-host { min-height: 160px; } /* fills what is visible above the keyboard, no more */
 
 /* The one control a finger needs: finishing, on the writing tab. */
 .m-btn {
