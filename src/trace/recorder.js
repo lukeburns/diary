@@ -57,13 +57,17 @@ export function createRecorder({ surface, now = () => performance.now() } = {}) 
   }
 
   return {
-    start() {
+    /**
+     * `since`: the clock reading time counts from. Left out, it is now; given,
+     * the session is being taken up again and time runs on from the entry's start.
+     */
+    start({ since } = {}) {
       cancelAnimationFrame(raf);
       events = [];
       // Whatever is on screen when recording starts is frame zero, not an edit
       // that happened at t=0.
       last = copyState(surface.read());
-      t0 = now();
+      t0 = since === undefined ? now() : since;
       recording = true;
       raf = requestAnimationFrame(loop);
     },

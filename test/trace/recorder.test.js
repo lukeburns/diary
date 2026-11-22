@@ -42,3 +42,20 @@ test('nothing on screen moves, nothing is recorded', async () => {
   rec.stop()
   assert.equal(rec.length, 0)
 })
+
+test('a recorder taken up again counts time from the entry\'s start, not from now', async () => {
+  let clock = 2_000_000
+  const surface = fakeSurface()
+  surface.state.v = 'what was written before'; surface.state.s = surface.state.e = 23
+  const rec = createRecorder({ surface, now: () => clock })
+  rec.start({ since: clock - 90_000 }) // the entry began a minute and a half ago
+  await tick()
+  assert.equal(rec.length, 0, 'what is already on screen is frame zero, not an edit')
+  surface.state.v = 'what was written before.'; surface.state.s = surface.state.e = 24; clock += 100
+  await tick()
+  rec.stop()
+  const { events } = rec.session()
+  assert.equal(events.length, 1)
+  assert.deepEqual(events[0].d, [23, 0, '.'])
+  assert.ok(events[0].t >= 90_100, `t should run from the entry's start, got ${events[0].t}`)
+})

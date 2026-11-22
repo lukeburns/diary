@@ -29,21 +29,40 @@ body {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: 28px;
   padding: 0 80px;
   font: 12.5px/1 var(--sans);
   -webkit-app-region: drag;
   user-select: none;
+  position: relative;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
 }
+#tabs::-webkit-scrollbar { display: none; }
+/* Centred while they fit; once they do not, the row scrolls and the tab in hand is kept in view. */
+#tabs .tab:first-child { margin-left: auto; }
+#tabs .tab:last-child { margin-right: auto; }
 #tabs .tab {
   -webkit-app-region: no-drag;
   color: var(--quiet);
   padding: 6px 2px;
   cursor: default;
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 #tabs .tab.active { color: var(--ink); }
 #tabs .tab.writing.open { color: var(--now); }
+/* Putting a page down: on the tab in hand, shown when the pointer is over it. */
+#tabs .tab .x {
+  font: inherit; line-height: 1; color: var(--quiet);
+  background: none; border: 0; margin: 0; padding: 0 0 0 9px;
+  cursor: default; visibility: hidden;
+}
+#tabs .tab.active:hover .x { visibility: visible; }
+#tabs .tab .x:hover { color: var(--ink); }
 
 #body { flex: 1; min-height: 0; display: flex; }
 

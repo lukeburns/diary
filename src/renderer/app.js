@@ -2,6 +2,7 @@ import { createWriting } from './views/writing.js'
 import { renderStill } from './views/still.js'
 import { mountReplay } from './views/replay.js'
 import { renderTabs } from './tabs.js'
+import { openEntry, closeTab as putDown, stepEntry as stepDesk } from './tabstate.js'
 import { renderDrawer } from './drawer.js'
 import { formatDate } from './dates.js'
 
@@ -92,41 +93,25 @@ async function pairWith (text) {
   await refresh()
 }
 
-function openPast (id, { newTab = false } = {}) {
-  const tab = activeTab()
-  if (newTab || tab.kind === 'writing') {
-    state.tabs.push({ kind: 'past', entryId: id, mode: 'still' })
-    state.active = state.tabs.length - 1
-  } else {
-    if (tab.entryId !== id) writing.presence('close', tab.entryId)
-    tab.entryId = id
-    tab.mode = 'still'
-  }
-  writing.presence('open', id)
+/** What a move on the desk opened and closed is what the open entry records as presence. */
+function moved (change) {
+  if (!change) return
+  if (change.closed) writing.presence('close', change.closed)
+  if (change.opened) writing.presence('open', change.opened)
   render()
 }
 
+function openPast (id, opts) {
+  moved(openEntry(state, id, opts))
+}
+
 function closeTab (i) {
-  const tab = state.tabs[i]
-  if (!tab || tab.kind !== 'past') return
-  writing.presence('close', tab.entryId)
-  state.tabs.splice(i, 1)
-  if (state.active >= state.tabs.length) state.active = state.tabs.length - 1
-  render()
+  moved({ opened: null, closed: putDown(state, i) })
 }
 
 /** dir -1 is the previous (older) entry, +1 the next (newer). ⌘] goes back in time, ⌘[ forward. */
 function stepEntry (dir) {
-  const tab = activeTab()
-  const list = finished()
-  if (tab.kind === 'writing') {
-    if (dir === -1 && list.length) openPast(list[0].id, { newTab: true })
-    return
-  }
-  const i = list.findIndex((e) => e.id === tab.entryId)
-  if (i < 0) return
-  const next = list[i - dir]
-  if (next) openPast(next.id)
+  moved(stepDesk(state, finished(), dir))
 }
 
 function switchTab (dir) {
@@ -194,7 +179,8 @@ function render () {
   renderTabs(els.tabs, state, {
     entryById,
     writingEntry: writing.entry,
-    onSelect: (i) => { state.active = i; render() }
+    onSelect: (i) => { state.active = i; render() },
+    onClose: closeTab
   })
 
   els.drawer.hidden = !state.drawerOpen
@@ -300,10 +286,27 @@ api.onChanged(() => {
   changedTimer = setTimeout(() => { changedTimer = null; refresh().catch(console.error) }, 300)
 })
 
+/**
+ * An entry this device left open goes on where it was: the phone was locked or
+ * put down, or the system ended the app in the background. Only the core ends a
+ * sitting on its own, when the day has turned and an hour has passed in silence.
+ */
+async function takeUp () {
+  if (writing.entry) return
+  const mine = state.entries.find((e) => !e.remote && e.status === 'open')
+  if (!mine) return
+  try {
+    if (await writing.resume(mine)) render()
+  } catch (err) {
+    console.error(err)
+  }
+}
+
 async function init () {
   // The page first: the writing tab must be there before any storage work finishes.
   render()
   await refresh()
+  await takeUp()
   console.log(`init: ${state.entries.length} entries after first list`)
   const flags = await api.devFlags()
   if (flags.openPast) {

@@ -204,3 +204,20 @@ test('an entry can be created with a given id and an origin, which its header an
   // the same id again is refused rather than duplicated
   await assert.rejects(store.createEntry({ device: 'd'.repeat(64), started: new Date('2024-06-24T02:13:21.000Z'), tz: 'America/Los_Angeles', id, origin: 'the earlier app' }), /EEXIST/)
 })
+
+test('sealUnsealed leaves a file open when asked to keep it, and remembers it as the open entry', async () => {
+  const { root, store } = await fresh()
+  const keep = { id: 'e'.repeat(64), device: 'd', started: '2026-11-08T11:09:36.000-08:00', tz: TZ }
+  const seal = { id: 'f'.repeat(64), device: 'd', started: '2026-11-07T11:09:36.000-08:00', tz: TZ }
+  await rawFile(root, '2026-11-08T11-09-36.000-08-00_eeeeeeee.ndjson', [encodeHeader(keep), encodeEvent(frame(0, 0, 0, 'still going', 11))])
+  await rawFile(root, '2026-11-07T11-09-36.000-08-00_ffffffff.ndjson', [encodeHeader(seal), encodeEvent(frame(0, 0, 0, 'yesterday', 9))])
+  const sealed = await store.sealUnsealed({ keep: (parsed) => parsed.header.id === keep.id })
+  assert.deepEqual(sealed, [seal.id])
+  assert.equal(store.openEntryId, keep.id)
+  const rows = await store.listEntries()
+  assert.equal(rows.find((r) => r.id === keep.id).status, 'open')
+  assert.equal(rows.find((r) => r.id === seal.id).status, 'finished')
+  // The kept entry goes on taking events.
+  await store.appendEvents(keep.id, [frame(5000, 11, 0, ' on', 14)])
+  assert.equal((await store.readEntry(keep.id)).events.length, 2)
+})

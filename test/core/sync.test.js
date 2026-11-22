@@ -8,7 +8,7 @@ import createTestnet from 'hyperdht/testnet.js'
 import { createStore } from '../../src/main/files.js'
 import { createHyper } from '../../src/core/hyper.js'
 import { createSync, topicFor } from '../../src/core/sync.js'
-import { encodeEvent, encodeEnd } from '../../src/trace/record.js'
+import { encodeEvent } from '../../src/trace/record.js'
 
 const TZ = 'America/Los_Angeles'
 const frame = (t, pos, del, ins, caret) => ({ t, d: [pos, del, ins], s: caret, e: caret, dir: 'none' })
@@ -79,7 +79,7 @@ test('two devices on a swarm see each other\'s entries and follow a live one', a
   await a.files.appendEvents(e.id, b1); await a.hyper.appendBatch(e.id, lines(b1))
   await a.files.appendEvents(e.id, b2); await a.hyper.appendBatch(e.id, lines(b2))
   await a.files.finishEntry(e.id, 1000)
-  await a.hyper.end(e.id, encodeEnd(1000) + '\n', a.files)
+  await a.hyper.end(e.id, a.files)
   await Promise.race([follower, sleep(8000).then(() => { throw new Error('follower did not finish') })])
   assert.equal(seen.join(''), await readFile(e.path, 'utf8'))
 

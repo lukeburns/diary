@@ -3,6 +3,9 @@ html, body { -webkit-text-size-adjust: 100%; overscroll-behavior: none; }
 :root { --drawer-w: 300px; --slide: 260ms cubic-bezier(.2, .8, .2, 1); }
 #tabs { height: 44px; padding: 0 64px; gap: 22px; font-size: 14px; -webkit-app-region: none; }
 #tabs .tab { padding: 10px 4px; }
+/* No pointer to hover with: the tab in hand always shows its close, with a finger's worth of room. */
+#tabs .tab.active .x { visibility: visible; }
+#tabs .tab .x { padding: 12px 10px 12px 12px; margin: -12px -10px -12px 0; }
 #body { position: relative; overflow: hidden; }
 
 #drawer {

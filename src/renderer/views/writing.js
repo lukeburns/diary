@@ -3,12 +3,15 @@
  *
  * The lab surface records; this file owns the entry's lifetime: create the
  * entry when the first frame exists, flush every second and on every presence
- * change, finish on request, then clear. Nothing here renders the shape; the
- * shape is for return.
+ * change, finish on request, then clear. An entry left open by an earlier run
+ * (a locked phone, the app ended in the background) is taken up again: its words
+ * so far are frame zero and the clock runs on from its start. Nothing here
+ * renders the shape; the shape is for return.
  */
 import { createSurface } from '../../trace/surface.js'
 import { createRecorder } from '../../trace/recorder.js'
 import { createOutbox } from '../outbox.js'
+import { finalText } from '../../trace/record.js'
 import { formatDate, formatDay } from '../dates.js'
 
 const FLUSH_MS = 1000
@@ -104,6 +107,26 @@ export function createWriting (api, hooks) {
     return flushing
   }
 
+  /** Take up an entry left open. Returns false when there is nothing to take up or something is already in hand. */
+  async function resume (row) {
+    if (recorder || entry || creating) return false
+    const parsed = await api.readEntry(row.id)
+    if (parsed.ended) return false
+    const text = finalText(parsed.events)
+    surface.write({ v: text, s: text.length, e: text.length, dir: 'none', top: 0, left: 0 })
+    surface.setEditable(true)
+    textarea.scrollTop = textarea.scrollHeight
+    entry = { id: row.id, started: row.started, tz: row.tz }
+    startedMs = Date.parse(row.started)
+    recorder = createRecorder({ surface, now: () => Date.now() })
+    recorder.start({ since: startedMs })
+    outbox = createOutbox(() => recorder ? recorder.session().events : [])
+    timer = setInterval(() => { flush().catch(console.error) }, FLUSH_MS)
+    renderDate()
+    hooks.onStart(entry)
+    return true
+  }
+
   function reset () {
     clearInterval(timer)
     timer = null
@@ -157,6 +180,7 @@ export function createWriting (api, hooks) {
       outbox.queue({ t: Math.max(0, Date.now() - startedMs), p: { [kind]: id } })
       flush().catch(console.error)
     },
+    resume,
     finish
   }
 }

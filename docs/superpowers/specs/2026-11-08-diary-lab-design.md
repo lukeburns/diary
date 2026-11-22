@@ -115,6 +115,10 @@ Finishing appends the `end` line. A finished entry accepts no events. There is n
 
 **An unsealed entry found at startup (my call).** A crash, force-quit or power loss leaves a file with no `end` line. On startup it is sealed as of its last event, exactly as if the app had quit then. It is never resumed. Nothing is lost, the storage interface stays strictly append-to-a-new-file, and the recorder never has to start from a non-blank state. To continue the thought, the writer opens the sealed entry beside a new one.
 
+**Revised 2026-11-22, after two weeks of use.** Luke, from the phone: "when I turn off the phone or change apps, it auto-finishes; I'd like for it to remain unfinished so I can return and continue." Leaving the app is not finishing. The phone has no quit: locking it, switching apps, or the system ending the app in the background are pauses in a sitting, not its end. What is written is flushed when the app leaves the foreground; an unsealed entry found at startup that still belongs to the current sitting (same local day, or less than an hour since its last keystroke, the same rule as the rollover above) is **taken up again**: its words so far are frame zero on the writing surface, the caret at their end, and the recorder's clock runs on from the entry's start, so the pause is in the trace as a pause. An unsealed entry from an earlier sitting is sealed at its last event, as before. The desktop keeps quit = finish, a quit being a deliberate act; a crash there still seals, since the desktop seals at startup before the page lists. The journal mirrors a taken-up entry live from the file so far, and closing a live range checks the journal against the file and appends the whole file afresh if a batch was missed.
+
+**Tabs, revised the same day.** A past entry is open in at most one tab: opening it again, from the drawer or by stepping, goes to its tab. The tab in hand, when it is a past entry, carries the one way to put it down (a ×; ⌘W still works on the desktop). When the tabs no longer fit, the row scrolls and the tab in hand stays in view.
+
 ## 7. How it gets made
 
 ### 7.1 App shell

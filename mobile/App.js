@@ -105,9 +105,11 @@ export default function App () {
       }
     })()
 
-    // Leaving the app finishes the open entry, as quitting does on the desktop.
+    // Leaving the app is not finishing. What is written so far goes to disk now,
+    // and the sitting goes on when the writer comes back; the core ends it on its
+    // own only when the day has turned and an hour has passed in silence.
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'background' || state === 'inactive') post({ event: 'finish' })
+      if (state === 'background' || state === 'inactive') post({ event: 'flush' })
     })
 
     // diary://pair?invite=<text> joins another diary (and lets a test drive pairing).
@@ -141,6 +143,7 @@ export default function App () {
           const res = await fetch(devUrl, { cache: 'no-store' })
           if (res.ok) {
             const cmd = await res.json()
+            if (!globalThis.__diaryDevSeen) { globalThis.__diaryDevSeen = true; console.log('diary: dev channel answering, id ' + (cmd && cmd.id) + ', page ' + (web.current ? 'mounted' : 'not mounted')) }
             if (cmd && cmd.id !== undefined && cmd.id !== globalThis.__diaryDevLastId) {
               globalThis.__diaryDevLastId = cmd.id
               if (cmd.pair && rpcRef.current) {
@@ -180,6 +183,9 @@ export default function App () {
             originWhitelist={['*']}
             source={{ html, baseUrl: 'https://diary.local/' }}
             onMessage={(e) => handlePageMessage(e.nativeEvent.data)}
+            // iOS may end the page's process while the app is in the background; the page
+            // comes back blank, loads again, and takes the open entry up from disk.
+            onContentProcessDidTerminate={() => { console.log('diary: page process ended; reloading'); if (web.current) web.current.reload() }}
             javaScriptEnabled
             keyboardDisplayRequiresUserAction={false}
             hideKeyboardAccessoryView

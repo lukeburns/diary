@@ -203,12 +203,23 @@ export function createStore (root, { log = (msg) => console.error(msg) } = {}) {
       return parsed
     },
 
-    sealUnsealed () {
+    /**
+     * Seal every file left without an end line, at its last event. `keep(parsed, path)`
+     * may say a file is a sitting still going on: it stays open, repaired if its last
+     * write was cut short, and becomes the open entry. A file nothing was written to is
+     * removed either way.
+     */
+    sealUnsealed ({ keep } = {}) {
       return serial(async () => {
         const sealed = []
         for (const p of await scanFiles()) {
           try {
             const { text, parsed } = await readParsed(p)
+            if (!parsed.ended && parsed.events.length && keep && keep(parsed, p)) {
+              if (parsed.truncated) await repair(p, text)
+              if (parsed.header?.id) openEntryId = parsed.header.id
+              continue
+            }
             if (await sealFile(p, text, parsed) === 'sealed') sealed.push(parsed.header?.id)
           } catch (err) {
             log(err.message)

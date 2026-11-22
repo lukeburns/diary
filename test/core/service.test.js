@@ -136,3 +136,79 @@ test('a suspended service resumes and still lists and reads the other device\'s 
   assert.equal(read.events.length, 1)
   assert.ok(b.events.some(([e]) => e === 'changed'), 'resuming announced a change so the page looks again')
 })
+
+test('open takes up today\'s unsealed entry instead of sealing it, and seals one from an earlier day', async (t) => {
+  const net = await createTestnet(3)
+  const { service, client } = connect(net.bootstrap)
+  t.after(async () => { await service.close(); await net.destroy() })
+  const root = await mkdtemp(join(tmpdir(), 'diary-resume-'))
+  const device = { id: randomBytes(32).toString('hex'), label: 'phone' }
+  const key = randomBytes(32).toString('hex')
+
+  // Two sittings left open: one from ten minutes ago, one from two days ago.
+  const { createStore } = await import('../../src/main/files.js')
+  const files = createStore(root)
+  const today = await files.createEntry({ device: device.id, started: new Date(Date.now() - 10 * 60 * 1000) })
+  await files.appendEvents(today.id, [frame(0, 0, 0, 'still here', 10)])
+  const stale = await files.createEntry({ device: device.id, started: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000) })
+  await files.appendEvents(stale.id, [frame(0, 0, 0, 'long ago', 8)])
+
+  await client.call('open', { root, device, key })
+  const rows = await client.call('list')
+  assert.equal(rows.find((r) => r.id === today.id).status, 'open')
+  assert.equal(rows.find((r) => r.id === stale.id).status, 'finished')
+
+  // The page takes it up where it was: new events append, and the entry reads whole.
+  await client.call('append', { id: today.id, events: [frame(600000, 10, 0, ', still', 17)] })
+  const read = await client.call('read', { id: today.id })
+  assert.equal(read.events.length, 2)
+  assert.equal(read.ended, false)
+
+  // Closing the service (a reload, a re-pairing) does not finish it either; the next open takes it up again.
+  await client.call('close')
+  await client.call('open', { root, device, key })
+  assert.equal((await client.call('list')).find((r) => r.id === today.id).status, 'open')
+  await client.call('finish', { id: today.id, t: 700000 })
+  assert.equal((await client.call('list')).find((r) => r.id === today.id).status, 'finished')
+})
+
+test('a resumed entry is live for the paired device', async (t) => {
+  const net = await createTestnet(3)
+  const a = connect(net.bootstrap)
+  const b = connect(net.bootstrap)
+  t.after(async () => { await a.service.close(); await b.service.close(); await net.destroy() })
+  const rootA = await mkdtemp(join(tmpdir(), 'diary-live-a-'))
+  const rootB = await mkdtemp(join(tmpdir(), 'diary-live-b-'))
+  const devA = { id: randomBytes(32).toString('hex'), label: 'phone' }
+  const devB = { id: randomBytes(32).toString('hex'), label: 'laptop' }
+  const keyA = randomBytes(32).toString('hex')
+
+  const { createStore } = await import('../../src/main/files.js')
+  const files = createStore(rootA)
+  const open = await files.createEntry({ device: devA.id, started: new Date(Date.now() - 60 * 1000) })
+  await files.appendEvents(open.id, [frame(0, 0, 0, 'before the nap', 14)])
+
+  await a.client.call('open', { root: rootA, device: devA, key: keyA })
+  const text = await a.client.call('invite')
+  const paired = await b.client.call('pair', { text, root: rootB, device: devB })
+  await b.client.call('open', { root: rootB, device: devB, key: paired.diaryKey })
+  await b.client.call('addPeer', { indexKey: paired.inviterIndexKey })
+
+  const until = Date.now() + 15000
+  let row = null
+  while (Date.now() < until && !row) {
+    row = (await b.client.call('list')).find((r) => r.id === open.id)
+    if (!row) await new Promise((r) => setTimeout(r, 200))
+  }
+  assert.ok(row, 'the laptop lists the phone\'s resumed entry')
+  assert.equal(row.status, 'open')
+  // The journal blocks follow the index by a moment, as they do for any live entry.
+  let read = null
+  while (Date.now() < until) {
+    read = await b.client.call('read', { id: open.id }).catch(() => null)
+    if (read && read.events.length) break
+    await new Promise((r) => setTimeout(r, 200))
+  }
+  assert.equal(read && read.events.length, 1, 'and reads what was written before the nap from the journal')
+  assert.equal(read.ended, false)
+})

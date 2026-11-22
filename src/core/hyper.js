@@ -236,6 +236,31 @@ export function createHyper (storeDir, { key, device }) {
     return { from, to: journal.length }
   }
 
+  /** The blocks of a range, as text. */
+  async function rangeText (from, to) {
+    const parts = []
+    for (let i = from; i < to; i++) parts.push(await journal.get(i))
+    return Buffer.concat(parts).toString()
+  }
+
+  /**
+   * The file behind a live range has been sealed: close the range. When the
+   * range holds the file up to its end line, the end line completes it. When it
+   * does not (a batch whose write failed, or landed after a reconcile appended
+   * another file behind it), the whole file is appended again as a fresh range.
+   * Either way, what the journal carries for a sealed entry is the file.
+   */
+  async function closeRange (from, text) {
+    const cut = text.lastIndexOf('\n', text.length - 2) + 1
+    const body = text.slice(0, cut)
+    const endLine = text.slice(cut)
+    if (endLine.startsWith('{"end":true') && await rangeText(from, journal.length) === body) {
+      await journal.append(Buffer.from(endLine))
+      return { core: hex(journal.key), from, to: journal.length }
+    }
+    return { core: hex(journal.key), ...(await appendFile(text)) }
+  }
+
   function recordFor (path, parsed, root, log, file) {
     const row = rowFromParsed(path, parsed)
     const presence = [...new Set(parsed.events.filter((e) => e.p && e.p.open).map((e) => e.p.open))]
@@ -314,21 +339,29 @@ export function createHyper (storeDir, { key, device }) {
       })
     },
 
-    /** Live mirror: the entry is sealed on disk; append its end line and close the range. */
-    end (id, endLine, fileStore) {
+    /** Live mirror: the entry is sealed on disk; close its range with the file's end line. */
+    end (id, fileStore) {
       return serial(async () => {
         await ready()
         const node = await bee.get(ENTRY + id)
         const rec = node && node.value
         if (!rec || !rec.log || rec.log.to !== null) return
-        await journal.append(Buffer.from(endLine))
         const path = await fileStore.pathOf(id)
-        const parsed = await fileStore.readPath(path)
-        await bee.put(ENTRY + id, recordFor(path, parsed, fileStore.root, { ...rec.log, to: journal.length }, await stamp(path)))
+        const text = await readFile(path, 'utf8')
+        const parsed = parseEntry(text)
+        if (!parsed.ended) return
+        const log = await closeRange(rec.log.from, text)
+        await bee.put(ENTRY + id, recordFor(path, parsed, fileStore.root, log, await stamp(path)))
       })
     },
 
-    /** Bring the index up to date with the files. Only changed files are read; changed entries get a fresh range. */
+    /**
+     * Bring the index up to date with the files. Only changed files are read; a
+     * changed sealed entry gets a fresh range, a live range whose file was sealed
+     * is closed, and this device's open entry, if the journal does not carry it
+     * yet, is given a live range from the file so far (after everything sealed,
+     * so that a live range is always the journal's tail).
+     */
     reconcile (fileStore) {
       return serial(async () => {
         await ready()
@@ -338,6 +371,7 @@ export function createHyper (storeDir, { key, device }) {
         let indexed = 0
         let appended = 0
         let unchanged = 0
+        let openOwn = null
         for (const path of await fileStore.listFiles()) {
           const file = await stamp(path)
           const rel = relative(root, path)
@@ -358,12 +392,22 @@ export function createHyper (storeDir, { key, device }) {
             continue // unparsable files are the file store's problem to report
           }
           if (!parsed.header?.id) continue
-          const log = parsed.ended
-            ? { core: hex(journal.key), ...(await appendFile(text)) }
-            : (prev && prev.log) || null // an open entry is mirrored live; if it was never begun here, it gets a range when it ends
-          if (parsed.ended) appended++
+          let log
+          if (parsed.ended) {
+            log = prev && prev.log && prev.log.to === null
+              ? await closeRange(prev.log.from, text)
+              : { core: hex(journal.key), ...(await appendFile(text)) }
+            appended++
+          } else {
+            log = (prev && prev.log) || null
+            if (!log && parsed.header.device === device.id) openOwn = { id: parsed.header.id, path, text, parsed, file }
+          }
           await bee.put(ENTRY + parsed.header.id, recordFor(path, parsed, root, log, file))
           indexed++
+        }
+        if (openOwn) {
+          const log = { core: hex(journal.key), ...(await appendFile(openOwn.text)), to: null }
+          await bee.put(ENTRY + openOwn.id, recordFor(openOwn.path, openOwn.parsed, root, log, openOwn.file))
         }
         return { indexed, appended, unchanged }
       })

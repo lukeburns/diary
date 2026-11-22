@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createStore } from '../../src/main/files.js'
 import { createHyper } from '../../src/core/hyper.js'
-import { encodeHeader, encodeEvent, encodeEnd } from '../../src/trace/record.js'
+import { encodeHeader, encodeEvent } from '../../src/trace/record.js'
 
 const TZ = 'America/Los_Angeles'
 const frame = (t, pos, del, ins, caret) => ({ t, d: [pos, del, ins], s: caret, e: caret, dir: 'none' })
@@ -39,7 +39,8 @@ test('reconcile indexes every entry and appends the sealed ones to the journal; 
   const rows = await hyper.list()
   assert.deepEqual(rows.map((x) => x.id), [c.id, b.id, a.id])
   assert.deepEqual(rows.map((x) => x.status), ['open', 'finished', 'finished'])
-  assert.equal(rows[0].log, null)
+  assert.equal(rows[0].log.to, null, 'the open entry has a live range, after the sealed ones')
+  assert.ok(rows[0].log.from >= rows[1].log.to)
   assert.ok(rows[1].log.to > rows[1].log.from)
   assert.equal(rows[2].firstWords, 'first')
   assert.equal(rows[2].stats.keystrokes, 1)
@@ -113,7 +114,7 @@ test('live mirror: begin, batches and end reproduce the file, and a follower see
   assert.equal(await hyper.readText(e.id), await readFile(e.path, 'utf8'), 'open entry mirrors the file so far')
 
   await files.finishEntry(e.id, 1000)
-  await hyper.end(e.id, encodeEnd(1000) + '\n', files)
+  await hyper.end(e.id, files)
   await follower
   assert.equal(seen.join(''), await readFile(e.path, 'utf8'))
   assert.equal(seen.length, 4, 'header, two batches, end')
@@ -194,4 +195,59 @@ test('reconcile imports a sealed entry whose record predates the journal, though
   const after = (await again.list()).find((r) => r.id === a.id)
   assert.ok(after.log, 'reconcile gave the old record a range')
   assert.equal(await again.readText(a.id), await readFile(files.pathOf ? await files.pathOf(a.id) : after.path, 'utf8'))
+})
+
+test('reconcile gives this device\'s open entry a live range, so batches follow and a follower sees them', async (t) => {
+  const { files, hyper, c } = await seeded()
+  t.after(() => hyper.close())
+  await hyper.reconcile(files)
+  const row = (await hyper.list()).find((x) => x.id === c.id)
+  assert.ok(row.log, 'the open entry has a range')
+  assert.equal(row.log.to, null, 'and it is live')
+  assert.equal(await hyper.readText(c.id), await readFile(c.path, 'utf8'), 'the range holds the file so far')
+
+  const seen = []
+  const follower = (async () => { for await (const block of hyper.follow(c.id)) seen.push(block.toString()) })()
+  const more = [frame(3000, 4, 0, ' again', 10)]
+  await files.appendEvents(c.id, more)
+  await hyper.appendBatch(c.id, lines(more))
+  await files.finishEntry(c.id, 4000)
+  await hyper.end(c.id, files)
+  await follower
+  assert.equal(seen.join(''), await readFile(c.path, 'utf8'))
+  assert.equal((await hyper.list()).find((x) => x.id === c.id).final, 'open again')
+})
+
+test('end heals a live range the journal missed a batch of', async (t) => {
+  const { root, files, hyper } = await seeded()
+  t.after(() => hyper.close())
+  await hyper.reconcile(files)
+  const e = await files.createEntry({ device: device.id, started: new Date('2026-11-10T17:00:00.000Z'), tz: TZ })
+  await hyper.begin(e, await readFile(e.path, 'utf8'), root)
+  const b1 = [frame(0, 0, 0, 'one', 3)]
+  const b2 = [frame(500, 3, 0, ' two', 7)]
+  await files.appendEvents(e.id, b1)
+  await hyper.appendBatch(e.id, lines(b1))
+  await files.appendEvents(e.id, b2) // this batch never reaches the journal
+  await files.finishEntry(e.id, 1000)
+  await hyper.end(e.id, files)
+  assert.equal(await hyper.readText(e.id), await readFile(e.path, 'utf8'), 'the journal holds the whole file')
+  const row = (await hyper.list()).find((x) => x.id === e.id)
+  assert.equal(row.status, 'finished')
+  assert.equal(row.final, 'one two')
+})
+
+test('reconcile closes a live range whose file was sealed behind it', async (t) => {
+  const { files, hyper, c } = await seeded()
+  t.after(() => hyper.close())
+  await hyper.reconcile(files)
+  const live = (await hyper.list()).find((x) => x.id === c.id).log
+  await files.finishEntry(c.id, 200) // sealed by startup housekeeping; nobody called end
+  const r = await hyper.reconcile(files)
+  assert.equal(r.indexed, 1)
+  const row = (await hyper.list()).find((x) => x.id === c.id)
+  assert.equal(row.status, 'finished')
+  assert.equal(row.log.from, live.from, 'the live range is completed, not copied again')
+  assert.equal(row.log.to, live.from + 3, 'header, batch, end')
+  assert.equal(await hyper.readText(c.id), await readFile(c.path, 'utf8'))
 })

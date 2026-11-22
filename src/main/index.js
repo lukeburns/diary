@@ -9,13 +9,13 @@ import { createHyper, peekKeys } from '../core/hyper.js'
 import { createSync } from '../core/sync.js'
 import { createInviter, acceptInvite } from '../core/pairing.js'
 import { loadOrCreateKey, saveKey } from './key.js'
-import { encodeHeader, encodeEvent, encodeEnd, parseEntry } from '../trace/record.js'
+import { encodeHeader, encodeEvent, parseEntry } from '../trace/record.js'
+import { sittingOver } from '../trace/sitting.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 
 if (process.env.DIARY_USER_DATA) app.setPath('userData', process.env.DIARY_USER_DATA)
 
-const IDLE_BEFORE_ROLLOVER_FINISH_MS = 60 * 60 * 1000
 const RENDERER_FINISH_WAIT_MS = 1500
 // A local test network for two instances on one machine: JSON [{host, port}].
 const BOOTSTRAP = process.env.DIARY_BOOTSTRAP ? JSON.parse(process.env.DIARY_BOOTSTRAP) : undefined
@@ -39,10 +39,6 @@ function todayTitle (date = new Date()) {
       .formatToParts(date).filter((p) => p.type !== 'literal').map((p) => [p.type, p.value])
   )
   return `${parts.weekday} ${parts.day} ${parts.month} ${parts.year}`
-}
-
-function localDateKey (ms) {
-  return new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms))
 }
 
 /** Open the encrypted store and start syncing; if anything fails, the diary runs from files alone. */
@@ -166,7 +162,7 @@ function registerIpc () {
   ipcMain.handle('diary:create', async (_e, opts = {}) => {
     const started = Number.isFinite(opts.startedMs) ? new Date(opts.startedMs) : new Date()
     const entry = await store.createEntry({ device: device.id, started })
-    open = { id: entry.id, startedMs: Date.parse(entry.started) }
+    open = { id: entry.id, startedMs: Date.parse(entry.started), tz: entry.tz }
     lastEventAt = Date.now()
     // Mirror the new entry into the journal; the file is canonical, so a failure here only costs liveness.
     if (hyper) hyper.begin(entry, encodeHeader({ id: entry.id, device: device.id, started: entry.started, tz: entry.tz }) + '\n', store.root).catch((err) => console.error('journal begin failed:', err))
@@ -180,7 +176,7 @@ function registerIpc () {
   ipcMain.handle('diary:finish', async (_e, id, t) => {
     if (open && open.id === id) open = null
     await store.finishEntry(id, t)
-    if (hyper) await hyper.end(id, encodeEnd(t) + '\n', store).catch((err) => console.error('journal end failed:', err))
+    if (hyper) await hyper.end(id, store).catch((err) => console.error('journal end failed:', err))
     await reconcile()
   })
   ipcMain.handle('diary:device', () => device)
@@ -296,8 +292,7 @@ function installMenu () {
 function watchRollover () {
   setInterval(() => {
     if (!open) return
-    if (localDateKey(Date.now()) === localDateKey(open.startedMs)) return
-    if (Date.now() - lastEventAt < IDLE_BEFORE_ROLLOVER_FINISH_MS) return
+    if (!sittingOver({ started: open.startedMs, lastEventAt, now: Date.now(), tz: open.tz })) return
     finishOpen().catch(console.error)
     if (win && !win.isDestroyed()) win.setTitle(todayTitle())
   }, 60 * 1000)

@@ -21,14 +21,16 @@ Beside them, `store/` holds two encrypted Hypercores: a journal for this device,
 | ⌘\ | drawer with every entry |
 | ⌘] / ⌘[ | back / forward in time within this tab (from the writing tab, ⌘] opens the previous entry in a new tab) |
 | ⌘⇧[ / ⌘⇧] | move between tabs |
-| ⌘W | close a past tab |
+| ⌘W | close a past tab; the × on the tab in hand does the same |
 | space | on a past tab, replay; again to pause |
 | ← / → | while replaying, step five seconds |
 | esc | back from replay to the still |
 
 A finished entry shows its shape: the final text at full ink, everything cut kept in place at a fifth of it. The hairline under the date is the scrubber; it rests at the end on the still, and dragging it enters replay at that point, paused. Under the date, what was open beside the entry while it was written, each a link.
 
-An entry also finishes when the app quits, or when the day has changed and nothing has been typed for an hour.
+A past entry is open in one tab at a time: choosing it again, from the drawer or by stepping, goes to that tab. When the tabs no longer fit, the row scrolls and the tab in hand stays in view.
+
+An entry also finishes when the app quits, or when the day has changed and nothing has been typed for an hour. On the phone there is no quit; see below.
 
 ## Two devices
 
@@ -44,7 +46,7 @@ The same page in a WebView, the same core in a Bare worker, in an Expo app under
     cd mobile && npx expo prebuild --platform ios --no-install && (cd ios && pod install)
     npx expo run:ios --device "iPhone 17"
 
-The phone makes its own device id and diary key on first start (kept in the keychain). The entries drawer is the desktop's: swipe in from the left edge and it slides in with the page pushed beside it; a tap on the page, an entry or a tab closes it. "finish" sits at the top right of the writing tab only. To join a desktop diary, open the drawer, tap "join another diary" and paste an invite from the desktop's "invite a device"; the phone drops its own empty diary and adopts the desktop's key. Leaving the app finishes the open entry. Installing on a real iPhone: put the Apple team id in `app.json` under `expo.ios.appleTeamId` (prebuild writes it into the Xcode project), turn on Developer Mode on the phone, connect and unlock it, then
+The phone makes its own device id and diary key on first start (kept in the keychain). The entries drawer is the desktop's: swipe in from the left edge and it slides in with the page pushed beside it; a tap on the page, an entry or a tab closes it. "finish" sits at the top right of the writing tab only. To join a desktop diary, open the drawer, tap "join another diary" and paste an invite from the desktop's "invite a device"; the phone drops its own empty diary and adopts the desktop's key. Leaving the app, or locking the phone, does not finish the entry: what is written is flushed to disk and the sitting goes on when you come back, even if the system ended the app meanwhile (the page takes the entry up from disk, words so far in place and the clock running from its start). A sitting ends by "finish", or on its own once the day has turned and nothing has been typed for an hour. Installing on a real iPhone: put the Apple team id in `app.json` under `expo.ios.appleTeamId` (prebuild writes it into the Xcode project), turn on Developer Mode on the phone, connect and unlock it, then
 
     xcodebuild -workspace ios/diary.xcworkspace -scheme diary -configuration Release \
       -destination 'generic/platform=iOS' -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
