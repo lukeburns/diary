@@ -1,8 +1,8 @@
 /**
- * The reader's instrument. A thin track under the date line while an entry
- * replays: the played portion in the present's colour, a mark at the head.
- * Drag or click to seek; arrows step. It exists only in replay, so the writer
- * never sees it on the page they write.
+ * The reader's instrument. Under the date line of a past entry: play or pause
+ * at the left, and beside it a thin track, the played portion in the present's
+ * colour with a mark at the head. Drag or click the track to seek; arrows step.
+ * The writer never sees it on the page they write.
  */
 export const STEP_MS = 5000
 
@@ -16,7 +16,22 @@ export function stepWatch (watch, deltaMs, watchTotal) {
   return Math.min(watchTotal, Math.max(0, watch + deltaMs))
 }
 
-export function createScrubber (container, { onSeek }) {
+export function createScrubber (container, { onSeek, onToggle }) {
+  const row = document.createElement('div')
+  row.className = 'scrub-row'
+  let play = null
+  if (onToggle) {
+    play = document.createElement('button')
+    play.type = 'button'
+    play.className = 'scrub-play'
+    play.setAttribute('aria-label', 'play')
+    const glyph = document.createElement('span')
+    glyph.className = 'glyph'
+    play.append(glyph)
+    // The space bar keeps its meaning afterwards: focus does not stay on the button.
+    play.addEventListener('click', (ev) => { ev.preventDefault(); play.blur(); onToggle() })
+    row.append(play)
+  }
   const el = document.createElement('div')
   el.className = 'scrub'
   el.setAttribute('role', 'slider')
@@ -26,7 +41,8 @@ export function createScrubber (container, { onSeek }) {
   const head = document.createElement('div')
   head.className = 'scrub-head'
   el.append(played, head)
-  container.append(el)
+  row.append(el)
+  container.append(row)
 
   let dragging = false
   const seekTo = (ev) => onSeek(fracFromPointer(ev.clientX, el.getBoundingClientRect()))
@@ -42,6 +58,13 @@ export function createScrubber (container, { onSeek }) {
 
   return {
     el,
+    row,
+    /** The control shows what pressing it would do: play while paused, pause while playing. */
+    setPlaying (on) {
+      if (!play) return
+      play.classList.toggle('playing', !!on)
+      play.setAttribute('aria-label', on ? 'pause' : 'play')
+    },
     update (frac) {
       const pct = `${(Math.min(1, Math.max(0, frac)) * 100).toFixed(3)}%`
       played.style.width = pct

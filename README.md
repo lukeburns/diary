@@ -26,7 +26,7 @@ Beside them, `store/` holds two encrypted Hypercores: a journal for this device,
 | ← / → | while replaying, step five seconds |
 | esc | back from replay to the still |
 
-A finished entry shows its shape: the final text at full ink, everything cut kept in place at a fifth of it. The hairline under the date is the scrubber; it rests at the end on the still, and dragging it enters replay at that point, paused. Under the date, what was open beside the entry while it was written, each a link.
+A finished entry shows its shape: the final text at full ink, everything cut kept in place at a fifth of it. The hairline under the date is the scrubber; it rests at the end on the still, and dragging it enters replay at that point, paused. At its left end, play: it starts the entry from the beginning, and pauses and resumes it while it runs. Under the date, what was open beside the entry while it was written, each a link.
 
 A past entry is open in one tab at a time: choosing it again, from the drawer or by stepping, goes to that tab. When the tabs no longer fit, the row scrolls and the tab in hand stays in view.
 

@@ -34,7 +34,8 @@ export function mountReplay (container, entry, { ordinal, startFrac = 0, autopla
 
   let player = null
   const scrubber = createScrubber(col, {
-    onSeek: (frac) => { if (player) player.seek(frac * player.timeline.watchTotal) }
+    onSeek: (frac) => { if (player) player.seek(frac * player.timeline.watchTotal) },
+    onToggle: () => { if (player) player.toggle() }
   })
 
   const host = document.createElement('div')
@@ -54,6 +55,7 @@ export function mountReplay (container, entry, { ordinal, startFrac = 0, autopla
       watch = f.watch
       if (header.started) clock.textContent = formatClock(header.started, header.tz, f.writing)
       scrubber.update(f.watchTotal ? f.watch / f.watchTotal : 0)
+      scrubber.setPlaying(f.playing)
     }
   })
   if (startFrac > 0) player.seek(startFrac * player.timeline.watchTotal)

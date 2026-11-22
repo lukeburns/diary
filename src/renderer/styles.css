@@ -139,16 +139,32 @@ body {
 .beside { font: 12px/1.65 var(--sans); color: var(--date); margin: 0 0 1.65em; }
 .beside-link { color: var(--date); text-decoration: none; border-bottom: 1px solid var(--line); }
 .beside-link:hover { color: var(--ink); border-bottom-color: var(--ink); }
-.reading .scrub { margin-top: -1.1em; margin-bottom: 1em; }
+.reading .scrub-row { margin-top: -1.1em; margin-bottom: 1em; }
 
 .text { white-space: pre-wrap; overflow-wrap: break-word; padding-bottom: 40vh; }
 .text .dead { color: var(--dead); }
 
-/* The reader's scrubber: a hairline under the date line, only while replaying. */
+/* The reader's instrument under the date line: play or pause at the left, the hairline beside it. */
+.scrub-row { display: flex; align-items: center; gap: 10px; margin: -1.1em 0 1.2em; }
+.scrub-play {
+  flex: 0 0 auto; width: 14px; height: 14px; padding: 0; margin: 0; border: 0; background: none;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--quiet); cursor: pointer;
+}
+.scrub-play:hover { color: var(--ink); }
+.scrub-play .glyph {
+  width: 0; height: 0; margin-left: 2px;
+  border-style: solid; border-width: 4.5px 0 4.5px 7px;
+  border-color: transparent transparent transparent currentColor;
+}
+.scrub-play.playing .glyph {
+  width: 2px; height: 9px; margin-left: -4px; border: 0;
+  background: currentColor; box-shadow: 4px 0 0 currentColor;
+}
 .scrub {
   position: relative;
+  flex: 1 1 auto;
   height: 14px;
-  margin: -1.1em 0 1.2em;
   cursor: pointer;
   touch-action: none;
 }

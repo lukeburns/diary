@@ -226,7 +226,7 @@ function render () {
         const e = entryById(bid)
         return e ? formatDate(e.started, e.tz) : null
       }
-      const opts = { ordinal: ordinalOf(id), besideOf, onOpen: (bid, o) => openPast(bid, o), onScrub: scrubFromStill }
+      const opts = { ordinal: ordinalOf(id), besideOf, onOpen: (bid, o) => openPast(bid, o), onScrub: scrubFromStill, onPlay: toggleReplay }
       renderStill(els.main, entry, opts)
       // An entry being written on another device: re-read it every second while it is on screen.
       const row = entryById(id)

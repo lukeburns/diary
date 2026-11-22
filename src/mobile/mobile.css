@@ -33,6 +33,9 @@ body.dragging #drawer { visibility: visible; }
 .col { padding: 18px 20px 0; max-width: none; }
 .text { padding-bottom: 50vh; }
 .writing-host { min-height: 160px; } /* fills what is visible above the keyboard, no more */
+/* A finger's worth of play button, without moving the hairline. */
+.scrub-play { width: 26px; height: 26px; margin: -6px -6px -6px -6px; }
+.scrub-row { gap: 8px; }
 
 /* The one control a finger needs: finishing, on the writing tab. */
 .m-btn {
