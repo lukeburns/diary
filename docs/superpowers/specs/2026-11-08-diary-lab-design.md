@@ -1,16 +1,16 @@
 # Diary (solo lab) — design
 
-Date: 2026-11-08. Written by Claude from a brainstorming session with Luke Burns. Decisions are Luke's unless marked **(my call)**. The prior-art research behind this is in `docs/reports/Diary and writing practice prior art.md`; the mockups Luke reacted to are in `.superpowers/brainstorm/`. This document lives in the the earlier app repo because the new app has no repo yet; it moves with the app.
+Date: 2026-11-08. Written by Claude from a brainstorming session with Luke Burns. Decisions are Luke's unless marked **(my call)**. The prior-art research behind this is in `docs/reports/Diary and writing practice prior art.md`; the mockups Luke reacted to are in `.superpowers/brainstorm/`. This document was written before the app had a repository; it moved with the app.
 
 ## 1. Intent
 
 A standalone desktop app for a solo writing practice. The writer opens it and writes. What is kept is the trace: every insertion, deletion, selection and scroll, with timestamps. The final text is one view of an entry; the trace is the entry. Entries are dated and never edited once finished. Return to an old entry happens by opening it beside today's and writing a new one, and the new entry records what was present while it was written. There is no publish button, no sharing, no account, and no network requirement. Luke's phrase for it: lab time, solo labbing, a place to practice listening through writing.
 
-**Why this and not the earlier app.** the earlier app (SvelteKit + Firebase, 138 entries since June 2024) proved the recording idea but its entries feel provisional. Each post is once-and-done, the presentation is a feed of cards, and the whole thing lives behind a login on a platform built for a crowd before there was one. Substack's pull has faded for Luke for related reasons. The practice he wants is less concerned with the final product and returns to integrity of process, listening, following.
+**Why this and not the earlier app.** The earlier web diary (SvelteKit + Firebase, 138 entries since June 2024) proved the recording idea but its entries feel provisional. Each post is once-and-done, the presentation is a feed of cards, and the whole thing lives behind a login on a platform built for a crowd before there was one. Substack's pull has faded for Luke for related reasons. The practice he wants is less concerned with the final product and returns to integrity of process, listening, following.
 
 **The line this app does not cross.** A writing practice has two faces, sorted by who is present during the writing. If no one is, it is diary. If an audience is, whether watching live or anticipated as the reader of a draft, it is performance. This app is the diary face only. Performances (the erasure poems of March 2026, the earlier app's bulletin, a future public face) are a separate surface for a separate project. Nothing moves from the diary to a performance intact; a performance is written anew, the way an improviser carries the studio onto the stage without bringing the studio. The diary's second job is to be where the writer attends to the forces that pull toward that line, so the tool must not resolve the tug by making crossing easy.
 
-**Seeds.** the earlier app itself, and its untracked `lab/` directory: a dependency-free record-and-replay engine (textarea plus measuring mirror, a requestAnimationFrame sampler that records minimal splices, a clock-driven player, keyframes every 200 events, and a power-law pause compression with separate writing-time and watch-time clocks). The engine moves over unchanged.
+**Seeds.** The earlier app, and its untracked `lab/` directory: a dependency-free record-and-replay engine (textarea plus measuring mirror, a requestAnimationFrame sampler that records minimal splices, a clock-driven player, keyframes every 200 events, and a power-law pause compression with separate writing-time and watch-time clocks). The engine moves over unchanged.
 
 ## 2. Goals
 
@@ -24,11 +24,11 @@ A standalone desktop app for a solo writing practice. The writer opens it and wr
 ## 3. Non-goals for this project
 
 - Publishing, sharing, a public face, feeds, comments, witness, parallel play. These belong to a later project once this one is in daily use.
-- Rich text. Plain text with newlines. the earlier app's ProseMirror was only ever used as a textarea.
+- Rich text. Plain text with newlines. The earlier app's ProseMirror was only ever used as a textarea.
 - Editing a finished entry. Ever.
 - A mobile app. Storage must be ready for one; the app is not built here.
 - Audio, signatures or verification, anything AI.
-- Converting the 138 the earlier app entries. Desirable, specified as a stretch in §9, not required for v1.
+- Converting the 138 earlier entries. Desirable, specified as a stretch in §9, not required for v1.
 
 ## 4. Anti-goals
 
@@ -61,7 +61,7 @@ An entry is one sitting's trace. It begins when the writer types the first chara
 - The event stream (§6.2), including presence events (§6.4).
 - Derived, never stored as truth: final text, duration, keystrokes, characters typed and deleted, the still view.
 
-Multiple entries per day are normal; the earlier app's record shows days with eight. An entry with no events is never created, so a blank page costs nothing. An entry whose final text is empty but whose trace is not (Luke has written these deliberately) is a real entry.
+Multiple entries per day are normal; the earlier record shows days with eight. An entry with no events is never created, so a blank page costs nothing. An entry whose final text is empty but whose trace is not (Luke has written these deliberately) is a real entry.
 
 ### 6.2 Trace format
 
@@ -186,15 +186,15 @@ No sync, pairing, public face, export UI, search, tags, images, or audio in v1. 
 - No journaling app records the writing process, and no Pear or hypercore diary exists. The niche is empty.
 - PearPass's sync model (Autobase writers per device, blind-pairing invites, end-to-end encryption, blind-peer mirrors, no server) is the target for multi-device, but PearPass is paused as of August 2026 and Autobase has open reliability bugs, so v1 stays single-device on a plain index and reaches Autobase only at pairing time. Notes in `docs/research_notes/Diary and writing practice prior art/pearpass_autopass.md`.
 
-## 9. Stretch: converting the the earlier app record
+## 9. Stretch: converting the earlier record
 
-A one-off script, not part of the app: fetch Luke's entries from Firestore, replay each entry's ProseMirror transactions headlessly, emit lab-format splices. The prototypes for both steps are in `tools/firestore-replay/` in the the earlier app repo (`fetch.mjs` pages every collection through the public REST endpoint; `analyze.mjs` and `trace.mjs` replay transactions through a headless ProseMirror state and compute text, cuts and stats). Luke wrote under two Google accounts. Entries carry either an `email` or only a Firebase `author` uid depending on which route saved them, so the converter selects on the union of the two emails and the two uids, given on the command line rather than kept in the repo (the uid of the second account was inferred from the entries' content, since only those two accounts were his). Before importing, the converter prints the date and first words of every selected entry for an eyeball pass, since the uid mapping for the second account was inferred rather than looked up. Everything else in the record belongs to friends and stays out. The converter should emit lab-format splices with `t` from the transaction timestamps and selection from the transaction's selection, write one NDJSON file per entry with `device: "the earlier app"` and `started` from the first transaction, and let the app's startup reconciliation index them. Two entries in the record are byte-identical double-saves and should be deduplicated by content hash. Pasted entries (two or three transactions carrying thousands of characters) convert faithfully as single large splices.
+A one-off script, not part of the app: fetch Luke's entries from the earlier app's Firestore, replay each entry's ProseMirror transactions headlessly, emit lab-format splices. The prototypes for both steps are in that app's repository (`fetch.mjs` pages every collection through the public REST endpoint; `analyze.mjs` and `trace.mjs` replay transactions through a headless ProseMirror state and compute text, cuts and stats). Luke wrote under two Google accounts. Entries carry either an `email` or only a Firebase `author` uid depending on which route saved them, so the converter selects on the union of the two emails and the two uids, given on the command line rather than kept in the repo (the uid of the second account was inferred from the entries' content, since only those two accounts were his). Before importing, the converter prints the date and first words of every selected entry for an eyeball pass, since the uid mapping for the second account was inferred rather than looked up. Everything else in the record belongs to friends and stays out. The converter should emit lab-format splices with `t` from the transaction timestamps and selection from the transaction's selection, write one NDJSON file per entry with the earlier app as its `origin` and `started` from the first transaction, and let the app's startup reconciliation index them. Two entries in the record are byte-identical double-saves and should be deduplicated by content hash. Pasted entries (two or three transactions carrying thousands of characters) convert faithfully as single large splices.
 
 ## 10. Left to the builder
 
 - Electron Forge template, packaging, and whether to sign (an unsigned local build is fine for Luke).
 - Exact IPC message shapes and error handling.
-- How the still renderer wraps long dead spans and whether ligatures are disabled (the earlier app disabled them in the editor).
+- How the still renderer wraps long dead spans and whether ligatures are disabled (the earlier app disabled them in its editor).
 - Drawer row layout, year grouping, keyboard focus order.
 - Flush intervals, crash recovery of a partially written NDJSON line, keyframe cache format.
 - The config file schema.

@@ -1,6 +1,6 @@
 # Sync and mobile — design
 
-Date: 2026-11-08. Written by Claude; decisions are Luke's where attributed, otherwise mine and marked **(my call)**. Extends `2026-11-08-diary-lab-design.md`; the PearPass analysis in `docs/research_notes/.../pearpass_autopass.md` (the earlier app repo) informs it.
+Date: 2026-11-08. Written by Claude; decisions are Luke's where attributed, otherwise mine and marked **(my call)**. Extends `2026-11-08-diary-lab-design.md`; the PearPass analysis in `docs/research_notes/.../pearpass_autopass.md` (in the earlier app's repository) informs it.
 
 ## 1. Intent
 

@@ -192,17 +192,17 @@ test('an entry can be created with a given id and an origin, which its header an
   const root = await mkdtemp(join(tmpdir(), 'diary-origin-'))
   const store = createStore(root)
   const id = 'f'.repeat(64)
-  const e = await store.createEntry({ device: 'd'.repeat(64), started: new Date('2024-06-24T02:13:21.000Z'), tz: 'America/Los_Angeles', id, origin: 'the earlier app' })
+  const e = await store.createEntry({ device: 'd'.repeat(64), started: new Date('2024-06-24T02:13:21.000Z'), tz: 'America/Los_Angeles', id, origin: 'elsewhere' })
   assert.equal(e.id, id)
   assert.ok(e.path.endsWith('_ffffffff.ndjson'))
   const header = JSON.parse((await readFile(e.path, 'utf8')).split('\n')[0])
-  assert.equal(header.origin, 'the earlier app')
+  assert.equal(header.origin, 'elsewhere')
   await store.appendEvents(id, [{ t: 0, d: [0, 0, 'hi'], s: 2, e: 2, dir: 'none' }])
   await store.finishEntry(id, 10)
   const row = (await store.listEntries()).find((r) => r.id === id)
-  assert.equal(row.origin, 'the earlier app')
+  assert.equal(row.origin, 'elsewhere')
   // the same id again is refused rather than duplicated
-  await assert.rejects(store.createEntry({ device: 'd'.repeat(64), started: new Date('2024-06-24T02:13:21.000Z'), tz: 'America/Los_Angeles', id, origin: 'the earlier app' }), /EEXIST/)
+  await assert.rejects(store.createEntry({ device: 'd'.repeat(64), started: new Date('2024-06-24T02:13:21.000Z'), tz: 'America/Los_Angeles', id, origin: 'elsewhere' }), /EEXIST/)
 })
 
 test('sealUnsealed leaves a file open when asked to keep it, and remembers it as the open entry', async () => {

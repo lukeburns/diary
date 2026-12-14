@@ -58,18 +58,6 @@ The first run asks the phone to trust the developer under Settings, General, VPN
 
 In a development build the app also polls `http://localhost:8790/command.json` on the Mac, so a test can drive the simulator without tapping it: `{"id": 1, "pair": "<invite>"}` joins a diary, `{"id": 2, "js": "..."}` runs script inside the page. Each id runs once. Serve a directory holding that file with `python3 -m http.server 8790 --bind 127.0.0.1`. (The `diary://pair?invite=` link exists too, but `simctl openurl` shows an "Open in diary?" prompt that only a tap dismisses.)
 
-## Carrying the earlier app in
-
-the earlier app kept each entry as a log of editor transactions. `tools/earlier/import.mjs` replays that log and writes each entry as a sealed diary entry, dated as it was, with `origin: "the earlier app"` in its header so the drawer says where it came from:
-
-    node fetch.mjs /tmp/earlier.json
-    node tools/earlier/import.mjs --data /tmp/earlier.json --who you@example.com,<firebase uid> --root ~/Library/Application\ Support/diary --dry-run
-    node tools/earlier/import.mjs --data /tmp/earlier.json --who you@example.com,<firebase uid> --root ~/Library/Application\ Support/diary
-
-`--who` lists the emails and Firebase uids you wrote under, since the earlier app saved one or the other depending on the route; only those entries are taken.
-
-Each entry's id is derived from its source, so running it again adds nothing twice. The desktop indexes the new files on its next launch. To take them out again, delete the files whose header says `the earlier app` and the `store` directory beside them; the store rebuilds from the files (and the phone needs pairing again).
-
 ## Development
 
     npm test
