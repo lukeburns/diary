@@ -1,8 +1,6 @@
-# diary
+# lab diary
 
-A solo writing practice. You open it and write; the keystroke trace is the entry. Nothing is ever edited after a sitting ends, and you return to an old entry by opening it beside today's and writing a new one. There is no publish button, no account, and nothing leaves this machine.
-
-Published for reference. It is one person's tool, built for their own machines and not packaged for anyone else's; the design record under `docs/` says why it is the way it is. The trace engine under `src/trace/` is the same one [metalogue](https://github.com/lukeburns/metalogue) carries, where several hands write at once. 0BSD.
+An experiment in solo writing practice. You open the diary app on your computer or phone, and write. It preserves your keystroke trace as the entry, and no editing is possible after completion. I'm interested in preservation of provenance — what constitutes a good lab notebook, remembering even the mistakes I might prefer to forget. Nothing can be edited after an entry is completed, and each entry can be replayed in full. There is no publish button, no account. Two of your devices can sync directly.
 
 ## Run
 
