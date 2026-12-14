@@ -2,7 +2,7 @@
 
 A solo writing practice. You open it and write; the keystroke trace is the entry. Nothing is ever edited after a sitting ends, and you return to an old entry by opening it beside today's and writing a new one. There is no publish button, no account, and nothing leaves this machine.
 
-Published for reference. It is one person's tool, built for their own machines and not packaged for anyone else's; the design record under `docs/` says why it is the way it is. The trace engine under `src/trace/` is the same one [metalogue](https://github.com/lukeburns/metalogue) carries, where several hands write at once. CC0.
+Published for reference. It is one person's tool, built for their own machines and not packaged for anyone else's; the design record under `docs/` says why it is the way it is. The trace engine under `src/trace/` is the same one [metalogue](https://github.com/lukeburns/metalogue) carries, where several hands write at once. 0BSD.
 
 ## Run
 

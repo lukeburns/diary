@@ -10,7 +10,7 @@
     "test": "node --test 'test/**/*.test.js'",
     "build:web": "node tools/build-web.mjs"
   },
-  "license": "CC0-1.0",
+  "license": "0BSD",
   "devDependencies": {
     "bare": "^1.36.2",
     "bare-pack": "^3.0.2",
