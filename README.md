@@ -7,10 +7,6 @@ An experiment in solo writing practice. You open the diary app on your computer 
     npm install
     npm start
 
-Entries are plain files under `~/Library/Application Support/diary/entries/<year>/`, one `.ndjson` per entry and a `.txt` of its final text. Those files are the diary. Copy them and the diary moves.
-
-Beside them, `store/` holds two encrypted Hypercores: a journal for this device, where each entry is a run of blocks (its header, one block per second of writing, its end line), and an index that points into it. `store.key` holds their key wrapped by the macOS keychain. The open entry is mirrored into the journal as you write, so a follower of this device's journal would see the writing as it happens; that is the shape device sync and live following will use. The store is derived from the files and rebuilt from them at launch, so deleting `store/` loses nothing.
-
 ## Keys
 
 | | |
