@@ -19,8 +19,7 @@
       "infoPlist": {
         "NSLocalNetworkUsageDescription": "Paired devices find each other directly.",
         "UIBackgroundModes": []
-      },
-      "appleTeamId": "<team id>"
+      }
     },
     "android": {
       "package": "com.lukeburns.diary",

@@ -2,6 +2,8 @@
 
 A solo writing practice. You open it and write; the keystroke trace is the entry. Nothing is ever edited after a sitting ends, and you return to an old entry by opening it beside today's and writing a new one. There is no publish button, no account, and nothing leaves this machine.
 
+Published for reference. It is one person's tool, built for their own machines and not packaged for anyone else's; the design record under `docs/` says why it is the way it is. The trace engine under `src/trace/` is the same one [metalogue](https://github.com/lukeburns/metalogue) carries, where several hands write at once. CC0.
+
 ## Run
 
     npm install
@@ -61,8 +63,10 @@ In a development build the app also polls `http://localhost:8790/command.json` o
 the earlier app kept each entry as a log of editor transactions. `tools/earlier/import.mjs` replays that log and writes each entry as a sealed diary entry, dated as it was, with `origin: "the earlier app"` in its header so the drawer says where it came from:
 
     node fetch.mjs /tmp/earlier.json
-    node tools/earlier/import.mjs --data /tmp/earlier.json --root ~/Library/Application\ Support/diary --dry-run
-    node tools/earlier/import.mjs --data /tmp/earlier.json --root ~/Library/Application\ Support/diary
+    node tools/earlier/import.mjs --data /tmp/earlier.json --who you@example.com,<firebase uid> --root ~/Library/Application\ Support/diary --dry-run
+    node tools/earlier/import.mjs --data /tmp/earlier.json --who you@example.com,<firebase uid> --root ~/Library/Application\ Support/diary
+
+`--who` lists the emails and Firebase uids you wrote under, since the earlier app saved one or the other depending on the route; only those entries are taken.
 
 Each entry's id is derived from its source, so running it again adds nothing twice. The desktop indexes the new files on its next launch. To take them out again, delete the files whose header says `the earlier app` and the `store` directory beside them; the store rebuilds from the files (and the phone needs pairing again).
 
